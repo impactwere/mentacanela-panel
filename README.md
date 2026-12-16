@@ -1,0 +1,31 @@
+# MentaCanela · panel del local (propuesta de ImpactWere)
+
+Pantalla para la barra (tablet, ordenador o el propio TPV) y para el móvil del encargado:
+
+- **Comandas** en vivo por mesa: Nuevos → Preparando → Servidos, con sonido, aviso en el título de la pestaña, notas del
+  cliente, forma de pago y «Cobrado en efectivo». Revisa cada pedido con la carta vigente cuando se hizo y avisa si el total
+  no cuadra (y cuánto hay que cobrar).
+- **Avisos de mesa**: «Mesa 3 llama al camarero», «Mesa 5 pide la cuenta», con «Atendido».
+- **Carta**: agotado y quitar/poner al momento; precios, nombres y productos nuevos con «Guardar cambios». Llega en vivo a la web.
+- **Mesas y QR**: un QR por mesa (y uno de barra) listo para imprimir en A4.
+- **Ajustes**: horario (dos tramos por día), número de mesas, hora de los desayunos y formas de pago.
+- Mantiene la pantalla encendida (si el navegador lo permite) y resumen del día (pedidos, por cobrar, cobrado).
+
+Web pública: https://impactwere.github.io/mentacanela/ · Panel: https://impactwere.github.io/mentacanela-panel/
+
+## Archivos
+
+- `index.html`, `panel.css`, `panel.js`: el panel. `conexion.js`: modo y canal (los mismos que la web) y dirección de la web.
+- `nucleo.js`, `enlace.js`, `plantillas.js`, `ficha.js`, `img/`: **se copian desde la web** con `python construir.py --panel`
+  (en `WEB_mentacanela`). No se editan aquí.
+- `vendor/qrcode.js` (qrcode-generator 1.4.4, MIT) y `vendor/supabase.js` (2.120.0, el mismo del panel de Kebab). Ver `vendor/LICENCIAS.txt`.
+- `supabase/instalar.sql` y `supabase/carta-inicial.sql`: la base de datos de producción. Ver `PANEL.md`.
+
+## Pruebas
+
+```
+python pruebas/servidor.py .. 8796        # sirve la carpeta con los dos repositorios, como GitHub Pages
+CHROME="C:/Program Files/Google/Chrome/Application/chrome.exe" node pruebas/panel.mjs http://127.0.0.1:8796   # panel + carta (28)
+PGLITE=<carpeta con @electric-sql/pglite@0.3> node pruebas/supabase.mjs                                         # SQL en PostgreSQL (35)
+```
+`panel.mjs` usa el modo `local`; `supabase.mjs` ejecuta `instalar.sql` en PostgreSQL (PGlite) imitando los roles de Supabase.

@@ -1,0 +1,7 @@
+desktop.ini
+Thumbs.db
+node_modules/
+.env
+.env.*
+*.log
+datos/
