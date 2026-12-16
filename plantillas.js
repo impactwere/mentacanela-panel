@@ -75,6 +75,11 @@
   function leyendaAlergenosHTML() {
     return ALERGENOS.map(([id, n]) => `<li><img src="${icoAl(id)}" alt="" width="40" height="40" loading="lazy" decoding="async"><span>${esc(n)}</span></li>`).join('');
   }
-  const api = { esc, foto, cartaHTML, saltosHTML, destacadosHTML, horarioHTML, precioTxt, DESTACADOS, ALERGENOS, NOMBRE_AL, icoAl, alergIcos, leyendaAlergenosHTML };
+  // Reseñas públicas de Google (ficha.resenas): nombre de pila con inicial y de dónde salen. Sin estrellas ni notas (W0061).
+  function resenasHTML(F) {
+    return (F.resenas || []).map((r, i) => `<li class="resena" id="resena-${i}"><blockquote><p>${esc(r.texto)}</p></blockquote>`
+      + `<p class="resena-autor"><span class="resena-ini" aria-hidden="true">${esc((r.nombre || '?').trim().charAt(0))}</span><span><b>${esc(r.nombre)}</b><small>Reseña en Google</small></span></p></li>`).join('');
+  }
+  const api = { esc, foto, resenasHTML, cartaHTML, saltosHTML, destacadosHTML, horarioHTML, precioTxt, DESTACADOS, ALERGENOS, NOMBRE_AL, icoAl, alergIcos, leyendaAlergenosHTML };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.MCPlantillas = api;
 })(typeof window !== 'undefined' ? window : globalThis);
