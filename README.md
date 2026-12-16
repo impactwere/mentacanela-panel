@@ -7,6 +7,8 @@ Pantalla para la barra (tablet, ordenador o el propio TPV) y para el móvil del 
   no cuadra (y cuánto hay que cobrar).
 - **Avisos de mesa**: «Mesa 3 llama al camarero», «Mesa 5 pide la cuenta», con «Atendido».
 - **Carta**: agotado y quitar/poner al momento; precios, nombres y productos nuevos con «Guardar cambios». Llega en vivo a la web.
+  «Editar» en cada producto abre su ficha (foto, nombre, precio, descripción, los 14 alérgenos con iconos, agotado y visible) y
+  la publica al guardar. Los iconos y las fotos (`img/iconos`, `img/fotos`) los copia `construir.py --panel` desde la web.
 - **Mesas y QR**: un QR por mesa (y uno de barra) listo para imprimir en A4.
 - **Ajustes**: horario (dos tramos por día), número de mesas, hora de los desayunos y formas de pago.
 - Mantiene la pantalla encendida (si el navegador lo permite) y resumen del día (pedidos, por cobrar, cobrado).

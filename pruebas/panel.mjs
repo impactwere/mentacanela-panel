@@ -122,6 +122,18 @@ try {
   await pan.click('#b-guardar'); await espera(700);
   ok(/Tarta de queso/.test(await texto(cli, '#s-dulces')), 'un producto nuevo aparece en la carta del cliente');
 
+  // ficha de edición: descripción y alérgenos llegan a la carta del cliente
+  await pan.$eval('.fila-ed[data-id="gofre"] .fe-editar', (b) => b.click()); await espera(300); // la barra fija de arriba puede taparlo al hacer scroll
+  ok(await pan.$eval('#dlgEditar', (d) => d.open), 'el botón «Editar» abre la ficha del producto');
+  ok((await pan.$$('#e-alerg input')).length === 14, 'la ficha ofrece los 14 alérgenos');
+  await pan.$eval('#e-desc', (i) => { i.value = 'Gofre recién hecho con dos ingredientes a elegir.'; });
+  await pan.$eval('#e-alerg input[value="gluten"]', (i) => i.click()); await pan.$eval('#e-alerg input[value="huevos"]', (i) => i.click()); await pan.$eval('#e-alerg input[value="lacteos"]', (i) => i.click());
+  await pan.$eval('#b-editarOk', (b) => b.click()); await espera(800);
+  ok(!(await pan.$eval('#dlgEditar', (d) => d.open)), 'al guardar se cierra la ficha');
+  ok((await pan.$$('.fila-ed[data-id="gofre"] .fe-alergs img')).length === 3, 'la fila del panel enseña los 3 alérgenos');
+  const gofreCli = await cli.$eval('#p-gofre', (e) => [e.textContent, e.querySelectorAll('.alergs img').length]);
+  ok(/recién hecho/.test(gofreCli[0]) && gofreCli[1] === 3, 'la descripción y los iconos de alérgenos llegan a la carta del cliente', JSON.stringify(gofreCli).slice(0, 160));
+
   // ajustes: mesas
   await pan.click('[data-pestana="ajustes"]'); await espera(200);
   await pan.$eval('#ajMesas', (i) => { i.value = '15'; i.dispatchEvent(new Event('input', { bubbles: true })); });

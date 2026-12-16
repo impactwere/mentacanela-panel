@@ -336,8 +336,10 @@
     const platos = {}, nuevos = [];
     for (const s of C.secciones) for (const p of s.platos) {
       const b = base.get(p.id);
-      if (!b) { nuevos.push({ sec: s.id, plato: { id: p.id, nombre: p.nombre, precio: p.precio, desc: p.desc || '', agotado: !!p.agotado, oculto: !!p.oculto, etiquetas: p.etiquetas || [] } }); continue; }
+      if (!b) { nuevos.push({ sec: s.id, plato: { id: p.id, nombre: p.nombre, precio: p.precio, desc: p.desc || '', agotado: !!p.agotado, oculto: !!p.oculto, etiquetas: p.etiquetas || [], alergenos: p.alergenos || [] } }); continue; }
       const c = {};
+      const al = (x) => JSON.stringify([...(x.alergenos || [])].sort());
+      if (al(p) !== al(b)) c.alergenos = [...(p.alergenos || [])];
       for (const k of CAMPOS) { const bool = k === 'agotado' || k === 'oculto'; const x = bool ? !!p[k] : (p[k] ?? ''); const y = bool ? !!b[k] : (b[k] ?? ''); if (x !== y) c[k] = x; }
       if (Object.keys(c).length) platos[p.id] = c;
     }
@@ -386,13 +388,17 @@
     inN.addEventListener('input', () => { p.nombre = inN.value.trim() || p.nombre; marcaSucio(true); f.classList.add('cambiado'); });
     const ext = [(p.grupos || []).length ? 'con opciones' : '', p.desc || ''].filter(Boolean).join(' · ');
     n.append(inN); if (ext) n.append(el('small', '', ext));
+    const PL = window.MCPlantillas; const als = (p.alergenos || []).filter((a) => PL && PL.NOMBRE_AL[a]);
+    if (als.length) { const s = el('span', 'fe-alergs'); s.setAttribute('aria-label', `Alérgenos: ${als.map((a) => PL.NOMBRE_AL[a]).join(', ')}`); als.forEach((a) => { const i = el('img'); i.src = PL.icoAl(a); i.alt = ''; i.title = PL.NOMBRE_AL[a]; i.width = 18; i.height = 18; s.append(i); }); n.append(s); }
     const pr = el('div', 'fe-precio');
     const inP = el('input'); inP.type = 'number'; inP.step = '0.05'; inP.min = '0.05'; inP.max = '500'; inP.inputMode = 'decimal'; inP.value = Number(p.precio).toFixed(2); inP.setAttribute('aria-label', `Precio de ${p.nombre} en euros`);
     inP.addEventListener('input', () => { const v = Number(inP.value.replace(',', '.')); if (v > 0 && v <= 500) { p.precio = MC.redondea(v); marcaSucio(true); f.classList.add('cambiado'); inP.removeAttribute('aria-invalid'); } else inP.setAttribute('aria-invalid', 'true'); });
     pr.append(inP, el('span', '', '€'));
     const ag = interruptor('Agotado', !!p.agotado, true, async (v) => { p.agotado = v; const gg = busca(guardada, p.id); if (gg) gg.agotado = v; f.classList.toggle('es-agotado', v); await publica(`${p.nombre} ${v ? 'agotado' : 'disponible otra vez'}`); });
     const vi = interruptor('En la carta', !p.oculto, false, async (v) => { p.oculto = !v; const gg = busca(guardada, p.id); if (gg) gg.oculto = !v; f.classList.toggle('es-oculto', !v); await publica(`${p.nombre} ${v ? 'vuelve a la carta' : 'quitado de la carta'}`); });
-    f.append(n, pr, ag, vi);
+    const ed = el('button', 'btn btn-peq btn-2 fe-editar', 'Editar'); ed.type = 'button'; ed.setAttribute('aria-label', `Editar ${p.nombre}`);
+    ed.addEventListener('click', () => abreEditar(p.id));
+    f.append(n, pr, ag, vi, ed);
     if (/^n-/.test(p.id)) {
       const q = el('button', 'btn btn-peq btn-peligro', 'Borrar'); q.type = 'button';
       q.addEventListener('click', () => { if (!confirm(`¿Borrar «${p.nombre}» de la carta?`)) return; for (const s of borrador.secciones) s.platos = s.platos.filter((x) => x.id !== p.id); marcaSucio(true); pintaCarta(); });
@@ -411,6 +417,38 @@
     $$('.sec-ed').forEach((s) => { let n = 0; $$('.fila-ed', s).forEach((f) => { const p = busca(borrador, f.dataset.id); const si = !q || MC.norm(`${p.nombre} ${p.desc || ''}`).includes(q); f.hidden = !si; if (si) n++; }); s.hidden = !n && !!q; });
   }
   $('#buscaCarta').addEventListener('input', filtraCarta);
+
+  // ficha de edición de un producto: nombre, precio, descripción, alérgenos y estado; se publica al guardar
+  let idEditar = null;
+  function abreEditar(id) {
+    const p = busca(borrador, id); if (!p) return; idEditar = id;
+    const s = borrador.secciones.find((x) => x.platos.includes(p));
+    $('#e-sec').textContent = s ? s.nombre : '';
+    $('#e-nombre').value = p.nombre; $('#e-precio').value = Number(p.precio).toFixed(2); $('#e-desc').value = p.desc || '';
+    $('#e-agotado').checked = !!p.agotado; $('#e-visible').checked = !p.oculto; $('#m-editar').textContent = '';
+    const fo = $('#e-foto'); if (p.foto) { fo.src = `img/fotos/${encodeURIComponent(p.foto)}.webp`; fo.hidden = false; fo.onerror = () => { fo.hidden = true; }; } else fo.hidden = true;
+    const op = $('#e-opciones'); const gs = p.grupos || [];
+    op.hidden = !gs.length; op.textContent = gs.length ? `Opciones: ${gs.map((g) => g.nombre).join(', ')}. Para cambiarlas, pide a ImpactWere que lo ajuste en la ficha.` : '';
+    const caja = $('#e-alerg'); caja.innerHTML = ''; const PL = window.MCPlantillas; const tiene = new Set(p.alergenos || []);
+    for (const [aid, nom] of (PL ? PL.ALERGENOS : [])) {
+      const l = el('label', 'al-ed'); const i = el('input'); i.type = 'checkbox'; i.value = aid; i.checked = tiene.has(aid);
+      const im = el('img'); im.src = PL.icoAl(aid); im.alt = ''; im.width = 30; im.height = 30;
+      l.append(i, im, el('span', '', nom)); caja.append(l);
+    }
+    $('#dlgEditar').showModal(); $('#e-nombre').focus();
+  }
+  $('#b-editarOk').addEventListener('click', async (e) => {
+    e.preventDefault();
+    const nombre = $('#e-nombre').value.trim(), precio = Number($('#e-precio').value.replace(',', '.')), desc = $('#e-desc').value.trim();
+    if (!nombre) { $('#m-editar').textContent = 'Escribe el nombre.'; return; }
+    if (!(precio > 0 && precio <= 500)) { $('#m-editar').textContent = 'El precio tiene que estar entre 0,05 y 500 €.'; return; }
+    const cambios = { nombre, precio: MC.redondea(precio), desc, alergenos: $$('#e-alerg input:checked').map((i) => i.value), agotado: $('#e-agotado').checked, oculto: !$('#e-visible').checked };
+    for (const C of [borrador, guardada]) { const p = busca(C, idEditar); if (p) Object.assign(p, JSON.parse(JSON.stringify(cambios))); }
+    $('#b-editarOk').disabled = true;
+    const ok = await publica(`${nombre} actualizado`);
+    $('#b-editarOk').disabled = false;
+    if (ok) { $('#dlgEditar').close('ok'); pintaCarta(); const f = $(`.fila-ed[data-id="${idEditar}"]`); if (f) { f.classList.remove('cambiado'); f.classList.add('recien'); f.scrollIntoView({ block: 'center' }); } }
+  });
 
   // producto nuevo
   let secNuevo = null;

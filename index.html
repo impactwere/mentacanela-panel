@@ -183,9 +183,36 @@
   </form>
 </dialog>
 
+<dialog class="dlg dlg-ed" id="dlgEditar" aria-labelledby="edT">
+  <form method="dialog" id="f-editar">
+    <div class="ed-cab">
+      <img id="e-foto" alt="" width="96" height="96" hidden>
+      <div><p class="ayuda" id="e-sec"></p><h2 id="edT">Editar producto</h2></div>
+    </div>
+    <div class="campos campos-ed">
+      <div><label for="e-nombre">Nombre</label><input id="e-nombre" required maxlength="80"></div>
+      <div><label for="e-precio">Precio (€)</label><input id="e-precio" type="number" step="0.05" min="0.05" max="500" required inputmode="decimal"></div>
+    </div>
+    <label for="e-desc">Descripción</label><textarea id="e-desc" maxlength="240" rows="3" placeholder="Qué lleva, cómo se sirve…"></textarea>
+    <fieldset class="ed-alerg">
+      <legend>Alérgenos que contiene</legend>
+      <p class="ayuda">Marca solo lo que sepas seguro. En la web salen como iconos junto al producto.</p>
+      <div class="alerg-ed" id="e-alerg"></div>
+    </fieldset>
+    <div class="ed-estado">
+      <label class="check"><input type="checkbox" id="e-agotado"> Agotado ahora</label>
+      <label class="check"><input type="checkbox" id="e-visible"> Se ve en la carta</label>
+    </div>
+    <p class="ayuda" id="e-opciones" hidden></p>
+    <p class="aviso" id="m-editar"></p>
+    <div class="dlg-pie"><button class="btn btn-2" value="cancelar" formnovalidate>Cancelar</button><button class="btn" value="ok" id="b-editarOk">Guardar y publicar</button></div>
+  </form>
+</dialog>
+
 <script src="conexion.js"></script>
 <script src="nucleo.js"></script>
 <script src="ficha.js"></script>
+<script src="plantillas.js"></script>
 <script src="enlace.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="vendor/supabase.js"></script>

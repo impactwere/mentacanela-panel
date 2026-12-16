@@ -122,7 +122,9 @@
   /** Aplica a la carta base (ficha.json) los cambios guardados desde el panel. Lo que no se reconoce se ignora.
       parche = { ver, platos: { id: {precio, nombre, desc, agotado, oculto, etiquetas, orden} }, nuevos: [{sec, plato}],
                  borrados: [id], horario, mesas, pagos, desayunosHasta } */
-  const CAMPOS = ['nombre', 'corto', 'precio', 'desc', 'agotado', 'oculto', 'etiquetas', 'foto'];
+  const CAMPOS = ['nombre', 'corto', 'precio', 'desc', 'agotado', 'oculto', 'etiquetas', 'foto', 'alergenos'];
+  // alérgenos: solo identificadores cortos (los 14 del reglamento, ver plantillas.js); lo demás se descarta
+  const limpiaAlerg = (a) => (Array.isArray(a) ? [...new Set(a.filter((x) => typeof x === 'string' && /^[a-z-]{2,20}$/.test(x)))].slice(0, 14) : []);
   function aplicaParche(F, parche) {
     const C = JSON.parse(JSON.stringify(F));
     if (!parche || typeof parche !== 'object') return C;
@@ -132,13 +134,14 @@
       s.platos = s.platos.filter((p) => !borrados.has(p.id));
       for (const p of s.platos) {
         const c = cambios[p.id]; if (!c || typeof c !== 'object') continue;
-        for (const k of CAMPOS) if (k in c) p[k] = c[k];
+        for (const k of CAMPOS) if (k in c) p[k] = k === 'alergenos' ? limpiaAlerg(c[k]) : c[k];
       }
     }
     for (const n of Array.isArray(parche.nuevos) ? parche.nuevos.slice(0, 60) : []) {
       const s = C.secciones.find((x) => x.id === n.sec); const p = n.plato;
       if (!s || !p || typeof p.id !== 'string' || !/^n-[a-z0-9-]{1,40}$/.test(p.id) || s.platos.some((x) => x.id === p.id)) continue;
       const limpio = { id: p.id, nombre: String(p.nombre || '').slice(0, 80), precio: Number(p.precio), desc: String(p.desc || '').slice(0, 240), etiquetas: Array.isArray(p.etiquetas) ? p.etiquetas.filter((e) => typeof e === 'string').slice(0, 3) : [], agotado: !!p.agotado, oculto: !!p.oculto, claves: [] };
+      if (p.alergenos) limpio.alergenos = limpiaAlerg(p.alergenos);
       if (limpio.nombre && limpio.precio > 0 && limpio.precio <= 500) s.platos.push(limpio);
     }
     if (Array.isArray(parche.horario) && parche.horario.length === 7) C.horario = parche.horario;
