@@ -11,7 +11,7 @@ Pantalla para la barra (tablet, ordenador o el propio TPV) y para el móvil del 
 - **Ajustes**: horario (dos tramos por día), número de mesas, hora de los desayunos y formas de pago.
 - Mantiene la pantalla encendida (si el navegador lo permite) y resumen del día (pedidos, por cobrar, cobrado).
 
-Web pública: https://impactwere.github.io/mentacanela/ · Panel: https://impactwere.github.io/mentacanela-panel/
+Web pública: https://impactwere.com/mentacanela/ · Panel: https://impactwere.com/mentacanela-panel/
 
 ## Archivos
 

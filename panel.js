@@ -11,7 +11,7 @@
   const MC = window.MC, F0 = window.FICHA, cfg = window.MC_CONEXION || {};
   const copia = (x) => JSON.parse(JSON.stringify(x));
   const modo = cfg.modo === 'supabase' ? (cfg.supabase && cfg.supabase.url && cfg.supabase.clave ? 'supabase' : 'sinconfig') : cfg.modo === 'local' ? 'local' : 'demo';
-  const WEB = String(cfg.web || 'https://impactwere.github.io/mentacanela/').replace(/\/?$/, '/');
+  const WEB = String(cfg.web || 'https://impactwere.com/mentacanela/').replace(/\/?$/, '/');
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const anuncia = (t) => { $('#anuncio').textContent = t; };
   let tToast = 0;

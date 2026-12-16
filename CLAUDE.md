@@ -6,7 +6,7 @@
 - **Repositorio:** https://github.com/impactwere/mentacanela-panel (público) · rama `main`
 - **Su sitio en la carpeta de trabajo:** `Proyectos/MentaCanela/WEB_mentacanela-panel` (la marca `WEB_` dice qué es: web publicada)
 - **Qué es:** Panel del local de MentaCanela: comandas por mesa, carta, QR y ajustes
-- **Publicado en:** https://impactwere.github.io/mentacanela-panel/
+- **Publicado en:** https://impactwere.com/mentacanela-panel/
 
 Responde siempre en español.
 
@@ -31,7 +31,7 @@ Cambios grandes o arriesgados: rama (`git switch -c <nombre>`), `git push -u ori
 
 ## 3. Reglas de este repositorio
 
-- GitHub Pages: un push a `main` publica en https://impactwere.github.io/mentacanela-panel/ .
+- GitHub Pages: un push a `main` publica en https://impactwere.com/mentacanela-panel/ .
 - `nucleo.js`, `enlace.js`, `plantillas.js`, `ficha.js` e `img/` se copian desde `../WEB_mentacanela` con `python construir.py --panel`: no se editan aquí.
 - Producción con Supabase: leer `PANEL.md`. Solo la clave anon en `conexion.js`; la service_role nunca va al repositorio (es público).
 - El panel recalcula cada pedido con la carta vigente cuando se hizo y avisa si el total no cuadra (P21).

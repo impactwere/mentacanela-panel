@@ -6,5 +6,5 @@ window.MC_CONEXION = {
   modo: 'demo',
   canal: 'mentacanela-impactwere-demo-7q4x',
   supabase: { url: '', clave: '' },
-  web: 'https://impactwere.github.io/mentacanela/',
+  web: 'https://impactwere.com/mentacanela/',
 };
