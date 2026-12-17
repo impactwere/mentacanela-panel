@@ -38,7 +38,7 @@
     return `<article class="plato${grande ? ' plato-grande' : ''}${p.agotado ? ' es-agotado' : ''}" id="${grande ? 'd' : 'p'}-${esc(p.id)}" data-id="${esc(p.id)}">`
       + `<button class="plato-abre" type="button" data-abre="${esc(p.id)}" aria-label="Ver ${esc(n)}">`
       + `<img src="${foto(p.foto)}" alt="" width="480" height="480" loading="lazy" decoding="async"></button>`
-      + `<div class="plato-txt"><h4 class="plato-n">${esc(n)}</h4>${p.desc ? `<p class="plato-d">${esc(p.desc)}</p>` : ''}${etiquetas(F, p)}${alergIcos(p)}</div>`
+      + `<div class="plato-txt"><${grande ? 'h3' : 'h4'} class="plato-n">${esc(n)}</${grande ? 'h3' : 'h4'}>${p.desc ? `<p class="plato-d">${esc(p.desc)}</p>` : ''}${etiquetas(F, p)}${alergIcos(p)}</div>`
       + `<div class="plato-pie"><span class="pr">${precioTxt(F, p)}</span>${estadoPlato(p)}`
       + `<button class="mas" type="button" data-anade="${esc(p.id)}" aria-label="Añadir ${esc(n)}"${p.agotado ? ' disabled' : ''}>${ICO_MAS}</button></div></article>`;
   }
@@ -63,7 +63,7 @@
     }).join('');
   }
   function saltosHTML(F) {
-    return F.secciones.filter((s) => s.platos.some((p) => !p.oculto)).map((s) => `<a href="#s-${esc(s.id)}">${icoSec(s.id) ? `<img src="${icoSec(s.id)}" alt="" width="24" height="24" decoding="async">` : ''}${esc(s.corto || s.nombre)}</a>`).join('');
+    return F.secciones.filter((s) => s.platos.some((p) => !p.oculto)).map((s) => `<a href="#s-${esc(s.id)}">${icoSec(s.id) ? `<img src="${icoSec(s.id)}" alt="" width="24" height="24" loading="lazy" decoding="async">` : ''}${esc(s.corto || s.nombre)}</a>`).join('');
   }
   const DESTACADOS = ['red-velvet', 'tarta-zanahoria', 'te'];
   function destacadosHTML(F) {
