@@ -232,3 +232,19 @@ textarea:focus { border-color: var(--menta); outline: none; box-shadow: 0 0 0 3p
 .fila-ed.recien { animation: recien 1.8s ease; }
 @keyframes recien { 0%, 50% { background: #E3F3E9; } }
 @media (max-width: 720px) { .campos-ed { grid-template-columns: 1fr; } .alerg-ed { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* privacidad.html y 404.html */
+.legal { max-width: 760px; margin: 0 auto; padding: 36px 22px 80px; line-height: 1.6; }
+.legal h1 { font-family: var(--t); font-size: clamp(1.9rem, 5vw, 2.6rem); line-height: 1.1; margin: 16px 0; text-wrap: balance; }
+.legal h2 { font-family: var(--t); font-size: 1.3rem; margin: 36px 0 10px; }
+.legal p, .legal li { margin: 0 0 12px; }
+.legal ul { padding-left: 20px; }
+.legal a:not(.btn) { color: var(--menta-osc); text-underline-offset: 3px; }
+.legal code { font-size: .88em; white-space: nowrap; }
+.legal-volver { display: inline-flex; min-height: 44px; align-items: center; font-weight: 600; }
+.legal-aviso { background: var(--canela-claro); border-radius: 12px; padding: 14px 18px; }
+.tabla-legal { overflow-x: auto; margin: 8px 0 14px; border: 1px solid var(--linea); border-radius: 12px; background: var(--papel); }
+.tabla-legal table { width: 100%; min-width: 600px; border-collapse: collapse; font-size: .92rem; }
+.tabla-legal th, .tabla-legal td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--linea); vertical-align: top; }
+.tabla-legal th { background: var(--fondo); }
+.tabla-legal tr:last-child td { border-bottom: 0; }
+.no-hay { min-height: 100svh; display: grid; align-content: center; justify-items: center; text-align: center; }
