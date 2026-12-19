@@ -1,7 +1,8 @@
 # Pasar el panel de MentaCanela a producción (Supabase)
 
-La demostración usa un canal público (ntfy.sh): cualquiera con el enlace entra al panel y los pedidos no se guardan. Para el
-local de verdad:
+La demo está pensada para dos pestañas del mismo origen, navegador y perfil. Los eventos se comparten localmente y se filtran por antigüedad al recuperar el historial. No introducir datos reales. Probar en una sesión separada y borrar el almacenamiento de prueba al terminar. No habilitar pedidos reales hasta validar titular, contratos, roles y restauración de copias.
+
+Para el local de verdad:
 
 1. **Proyecto de Supabase** (región UE) en la cuenta de ImpactWere (ver guía de cuentas del equipo). Authentication → activar
    MFA TOTP; desactivar el alta libre de usuarios («Allow new users to sign up» apagado).

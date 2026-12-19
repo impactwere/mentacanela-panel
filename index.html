@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' https://ntfy.sh https://*.supabase.co wss://*.supabase.co; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="theme-color" content="#2B1F17">
 <title>Comandas · MentaCanela</title>
 <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
@@ -28,8 +28,8 @@
   <h1>Comandas, carta y mesas</h1>
   <p class="sub">Aquí llegan los pedidos que hacen los clientes desde el QR de cada mesa: qué han pedido, de qué mesa y cómo pagan. Desde aquí también se marcan productos agotados, se cambian precios y se imprimen los QR.</p>
   <button class="btn" type="button" id="b-demo">Entrar en la demostración</button>
-  <p class="nota"><b>Demostración de ImpactWere.</b> Cualquiera con el enlace puede entrar y los pedidos viajan por un canal público de pruebas: no metas datos reales. En la versión del local se entra con correo, contraseña y un código de 6 cifras del móvil, y los pedidos se guardan en su propia base de datos.</p>
-  <p class="nota">Para probarlo: abre <a id="enlaceWeb" href="https://impactwere.com/mentacanela/?mesa=4" target="_blank" rel="noopener">la carta como si estuvieras en la mesa 4</a> en el móvil o en otra pestaña, pide algo y míralo llegar aquí.</p>
+  <p class="nota"><b>Demostración local de ImpactWere.</b> Solo verás pruebas hechas en este navegador. Usa datos inventados. <a href="https://impactwere.com/legal.html#privacidad" target="_blank" rel="noopener noreferrer">Privacidad</a></p>
+  <p class="nota">Para probarlo: abre <a id="enlaceWeb" href="https://impactwere.com/mentacanela/?mesa=4" target="_blank" rel="noopener">la carta como si estuvieras en la mesa 4</a> en otra pestaña del mismo navegador, pide algo y míralo llegar aquí.</p>
 </main>
 
 <!-- Entrar (Supabase) -->
@@ -101,7 +101,7 @@
       <button type="button" class="btn btn-peq btn-oscuro" data-salir>Salir</button>
     </div>
   </header>
-  <p class="demo-aviso" id="demoAviso" hidden>Demostración: los pedidos viajan por un canal público de pruebas y se borran solos a las 12 horas. Pago con el móvil simulado.</p>
+  <p class="demo-aviso" id="demoAviso" hidden>Demo local · Usa datos de prueba. Abre la carta en otra pestaña del mismo navegador.</p>
 
   <section class="avisos" id="avisos" aria-label="Mesas que llaman" aria-live="assertive" hidden></section>
 

@@ -1,6 +1,6 @@
 /* MentaCanela · panel del local: comandas por mesa en vivo, avisos de mesa, carta (agotados, precios, productos nuevos),
    horario y ajustes, y los QR de cada mesa para imprimir.
-   - demo/local: los datos viajan por enlace.js (ntfy público o este navegador). Sin contraseña: es una demostración.
+   - local: los datos no salen del navegador. Sin contraseña: es una demostración.
    - supabase: correo + contraseña + código de 6 cifras (como el panel de Kebab San Roque); permisos con RLS (es_admin).
    El panel nunca se fía del total que manda el móvil: lo recalcula con su carta y avisa si no cuadra (P21).
    Todo lo que viene de un cliente (notas, nombres) se pinta como texto (W0006). */
@@ -10,7 +10,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const MC = window.MC, F0 = window.FICHA, cfg = window.MC_CONEXION || {};
   const copia = (x) => JSON.parse(JSON.stringify(x));
-  const modo = cfg.modo === 'supabase' ? (cfg.supabase && cfg.supabase.url && cfg.supabase.clave ? 'supabase' : 'sinconfig') : cfg.modo === 'local' ? 'local' : 'demo';
+  const modo = cfg.modo === 'supabase' ? (cfg.supabase && cfg.supabase.url && cfg.supabase.clave ? 'supabase' : 'sinconfig') : 'local';
   const WEB = String(cfg.web || 'https://impactwere.com/mentacanela/').replace(/\/?$/, '/');
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const anuncia = (t) => { $('#anuncio').textContent = t; };
@@ -143,7 +143,7 @@
 
   async function dentro(f) {
     fuente = f; ver('app');
-    $('#demoAviso').hidden = modo !== 'demo';
+    $('#demoAviso').hidden = modo !== 'local';
     $('#b-probar').hidden = !fuente.probar;
     pantallaEncendida();
     try { const p = await fuente.cargarParche(); if (p) { const C = MC.aplicaParche(F0, p); if (MC.cartaValida(C)) { guardada = C; verActual = p.ver || 0; apuntaVersion(p); } } } catch (_) { toast('No se ha podido leer la carta guardada: se usa la de la ficha.', true); }
