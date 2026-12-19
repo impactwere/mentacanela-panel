@@ -160,6 +160,16 @@ input:focus, select:focus { border-color: var(--menta); outline: none; box-shado
 @media (max-width: 640px) { .fila-ed { grid-template-columns: minmax(0, 1fr) 100px; } .fila-ed .interruptor { grid-column: span 1; } }
 
 /* ---------------------------------------------------------------- QR */
+.probar { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 28px; align-items: start; }
+.probar-qr { background: #fff; border: 1px solid var(--linea); border-radius: 18px; padding: 20px; text-align: center; }
+.probar-mesa { text-align: left; }
+.qr-grande { width: min(300px, 100%); aspect-ratio: 1; margin: 14px auto 6px; }
+.qr-grande svg { width: 100%; height: 100%; display: block; }
+.probar-url { font-size: 12px; color: var(--tinta-2); word-break: break-all; margin: 8px 0 10px; }
+.probar-pasos ol { margin: 14px 0; padding-left: 1.3em; display: grid; gap: 10px; line-height: 1.5; }
+.probar-estado { margin: 0; padding: 12px 14px; border-radius: 12px; background: #E2F0E6; color: #11592F; }
+.probar-estado[data-ok="no"] { background: #FBE9E4; color: #8A2A16; }
+@media (max-width: 720px) { .probar { grid-template-columns: 1fr; } }
 .qrs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
 .qr-tarjeta { background: #fff; border: 1px solid var(--linea); border-radius: 18px; padding: 18px 16px 16px; text-align: center; break-inside: avoid; color: var(--tinta); }
 .qr-tarjeta .logo { justify-content: center; color: #1E8A4C; }

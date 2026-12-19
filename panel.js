@@ -144,6 +144,7 @@
   async function dentro(f) {
     fuente = f; ver('app');
     $('#demoAviso').hidden = modo !== 'local';
+    if (cfg.modo === 'red') $('#demoAviso').textContent = 'Demo con el móvil · Usa datos de prueba. Abre «Probar con el móvil», escanea el QR de una mesa y pide desde el móvil.';
     $('#b-probar').hidden = !fuente.probar;
     pantallaEncendida();
     try { const p = await fuente.cargarParche(); if (p) { const C = MC.aplicaParche(F0, p); if (MC.cartaValida(C)) { guardada = C; verActual = p.ver || 0; apuntaVersion(p); } } } catch (_) { toast('No se ha podido leer la carta guardada: se usa la de la ficha.', true); }
@@ -158,7 +159,7 @@
   }
   function compruebaConexion() {
     const mal = !navigator.onLine || (fuente && fuente.sinRed());
-    const c = $('#conexion'); c.dataset.ok = mal ? 'no' : 'si'; c.lastElementChild.textContent = mal ? 'Sin conexión' : modo === 'local' ? 'Modo prueba (este navegador)' : 'Conectado';
+    const c = $('#conexion'); c.dataset.ok = mal ? 'no' : 'si'; c.lastElementChild.textContent = mal ? 'Sin conexión' : cfg.modo === 'red' ? 'Demo con el móvil (wifi)' : modo === 'local' ? 'Modo prueba (este navegador)' : 'Conectado';
   }
 
   // versiones de la carta que ha visto este panel: cada pedido se revisa con la que estaba vigente cuando se hizo
@@ -292,7 +293,7 @@
     const pie = el('div', 'com-pie');
     pie.append(el('span', 'com-total', MC.euros(p.rev.total ?? Number(p.total))));
     const pg = p.pago === 'movil'
-      ? el('span', `pago movil${p.pagado ? ' pagado' : ''}`, p.pagoDemo ? 'Móvil · simulado' : p.pagado ? 'Móvil · pagado' : 'Móvil · pendiente')
+      ? el('span', `pago movil${p.pagado ? ' pagado' : ''}`, p.pagoDemo ? `${({ tarjeta: 'Tarjeta', bizum: 'Bizum', wallet: 'Apple/Google Pay' })[p.metodo] || 'Móvil'} · simulado` : p.pagado ? 'Móvil · pagado' : 'Móvil · pendiente')
       : el('span', `pago${p.pagado ? ' pagado' : ''}`, p.pagado ? 'Efectivo · cobrado' : 'Efectivo · por cobrar');
     pie.append(pg);
     if (p.rev.lineas.some((l) => l.alcohol) || p.alcohol) pie.append(el('span', 'pago alcohol', '+18 · alcohol'));
@@ -324,8 +325,9 @@
   $$('[data-pestana]').forEach((b) => b.addEventListener('click', () => {
     const t = b.dataset.pestana;
     $$('[data-pestana]').forEach((x) => { if (x === b) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
-    for (const k of ['comandas', 'carta', 'mesas', 'ajustes']) $(`#p-${k}`).hidden = k !== t;
+    for (const k of ['comandas', 'carta', 'movil', 'mesas', 'ajustes']) $(`#p-${k}`).hidden = k !== t;
     if (t === 'mesas') pintaQRs();
+    if (t === 'movil') pintaProbar();
     window.scrollTo(0, 0);
   }));
 
@@ -535,6 +537,24 @@
     }
   }
   $('#b-imprimir').addEventListener('click', () => { pintaQRs(); window.print(); });
+
+  // ================================================================ probar con el móvil: una mesa, su QR en grande
+  const enRed = cfg.modo === 'red';
+  function pintaProbar() {
+    const sel = $('#probarMesa'), antes = sel.value || '4';
+    sel.replaceChildren(...[...Array(guardada.mesas).keys()].map((i) => { const o = el('option', null, `Mesa ${i + 1}`); o.value = String(i + 1); return o; }), (() => { const o = el('option', null, 'Barra'); o.value = 'barra'; return o; })());
+    sel.value = [...sel.options].some((o) => o.value === antes) ? antes : '1';
+    const url = `${WEB}?mesa=${sel.value}`;
+    const q = $('#probarQR');
+    if (window.qrcode) { q.innerHTML = svgQR(url); const s = q.querySelector('svg'); if (s) { s.setAttribute('role', 'img'); s.setAttribute('aria-label', `Código QR de la ${sel.value === 'barra' ? 'barra' : `mesa ${sel.value}`}`); } }
+    else q.textContent = 'No se ha podido cargar el generador de QR.';
+    $('#probarURL').textContent = url; $('#probarAbrir').href = url;
+    const e = $('#probarEstado');
+    if (enRed) { e.dataset.ok = 'si'; e.textContent = 'Demo con el móvil activa: el móvil tiene que estar en la misma wifi que este ordenador.'; }
+    else if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { e.dataset.ok = 'no'; e.textContent = 'Así el móvil no llega a este ordenador. Arranca la demo con «python pruebas/demo-movil.py» (en la carpeta de la web) y abre el panel con la dirección que te da.'; }
+    else { e.dataset.ok = 'no'; e.textContent = 'En esta versión publicada el pedido del móvil no llega a este panel (la demo no tiene servidor). Para probarlo de verdad, arranca la demo con «python pruebas/demo-movil.py».'; }
+  }
+  $('#probarMesa').addEventListener('change', pintaProbar);
   // ================================================================ arranque (al final: todo lo de arriba ya existe)
   if (modo === 'sinconfig' || !MC || !F0) { ver('config'); return; }
   if (modo !== 'supabase') {

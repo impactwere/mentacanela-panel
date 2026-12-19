@@ -92,6 +92,7 @@
     <nav class="pestanas" aria-label="Secciones del panel">
       <button type="button" data-pestana="comandas" aria-current="page">Comandas <span class="burbuja" id="numNuevos" hidden>0</span></button>
       <button type="button" data-pestana="carta">Carta</button>
+      <button type="button" data-pestana="movil">Probar con el móvil</button>
       <button type="button" data-pestana="mesas">Mesas y QR</button>
       <button type="button" data-pestana="ajustes">Ajustes</button>
     </nav>
@@ -128,6 +129,30 @@
       <input type="search" id="buscaCarta" placeholder="Buscar producto…" aria-label="Buscar producto">
     </div>
     <div id="cartaEditor"></div>
+  </main>
+
+  <!-- Probar con el móvil: eliges una mesa, escaneas su QR y pides desde el móvil -->
+  <main class="hoja" id="p-movil" hidden>
+    <div class="cab-hoja">
+      <div><h1>Probar con el móvil</h1><p class="ayuda">Elige una mesa, escanea su QR con el móvil y haz el pedido como un cliente. Cuando lo envíes, aparece en «Comandas».</p></div>
+    </div>
+    <div class="probar">
+      <div class="probar-qr">
+        <label class="campo probar-mesa"><span>Mesa</span><select id="probarMesa"></select></label>
+        <div class="qr-grande" id="probarQR" aria-live="polite"></div>
+        <p class="probar-url" id="probarURL"></p>
+        <a class="enlace" id="probarAbrir" target="_blank" rel="noopener">Abrir esta mesa en otra pestaña</a>
+      </div>
+      <div class="probar-pasos">
+        <p class="probar-estado" id="probarEstado"></p>
+        <ol>
+          <li><b>Escanea el QR</b> con la cámara del móvil. La carta se abre sabiendo la mesa.</li>
+          <li><b>Pide</b> lo que quieras y elige cómo pagar: en efectivo o con el móvil (el pago es simulado, no se cobra nada).</li>
+          <li><b>Mira «Comandas»</b>: el pedido llega con su mesa y su forma de pago. Pásalo a «Preparando» y a «Servido» y el móvil lo ve al momento.</li>
+        </ol>
+        <p class="ayuda">Usa datos de prueba: no escribas tu nombre ni nada personal en la nota.</p>
+      </div>
+    </div>
   </main>
 
   <!-- Mesas y QR -->
