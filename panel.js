@@ -301,7 +301,7 @@
     const acc = el('div', 'com-acciones');
     const boton = (txt, cls, fn) => { const b = el('button', `btn btn-peq ${cls || ''}`, txt); b.type = 'button'; b.addEventListener('click', async () => { b.disabled = true; try { await fn(); } catch (_) { toast('No se ha podido guardar el cambio. Revisa la conexión.', true); } finally { b.disabled = false; } }); acc.append(b); };
     const cambia = async (estado, extra = {}) => { await fuente.cambiarEstado(p.id, estado, extra); p.estado = estado; if ('pagado' in extra) p.pagado = extra.pagado; pintaComandas(); };
-    if (p.estado === 'nuevo') { boton('Empezar a preparar', '', () => cambia('preparando')); boton('Anular', 'btn-peligro', async () => { if (confirm(`¿Anular el pedido #${p.codigo} de la ${mesaTxt(p.mesa).toLowerCase()}? El cliente verá que se ha anulado.`)) await cambia('cancelado'); }); }
+    if (p.estado === 'nuevo') { boton('Empezar a preparar', '', () => cambia('preparando')); boton('Anular', 'btn-peligro', async () => { if (confirm(`¿Anular el pedido #${p.codigo} de la ${mesaTxt(p.mesa).toLowerCase()}? Avisa a la mesa: el cliente no lo ve en su móvil.`)) await cambia('cancelado'); }); }
     if (p.estado === 'preparando') { boton('Servido', '', () => cambia('servido')); boton('Volver a nuevos', 'btn-2', () => cambia('nuevo')); }
     if (p.estado === 'servido') {
       if (p.pago === 'efectivo' && !p.pagado) boton('Cobrado en efectivo', '', () => cambia('servido', { pagado: true }));

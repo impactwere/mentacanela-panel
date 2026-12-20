@@ -7,6 +7,8 @@
   'use strict';
   const lee = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (_) { return d; } };
   const guarda = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } };
+  // Con un tope de tiempo: si el ordenador de la demo no contesta (wifi caída), el móvil lo dice en vez de quedarse «Enviando…».
+  const pide = (url, op = {}, ms = 8000) => { const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), ms); return fetch(url, Object.assign({ cache: 'no-store', signal: ctl.signal }, op)).finally(() => clearTimeout(to)); };
   const clave = (ev) => `${ev.t}|${ev.id}|${ev.ts}|${ev.estado || ''}|${ev.pagado ? 1 : 0}`;
 
   function crear(cfg) {
@@ -50,7 +52,7 @@
     async function emite(ev) {
       ev.ts = ev.ts || Date.now();
       if (modo === 'red') {
-        const r = await fetch(cfg.api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev), cache: 'no-store' });
+        const r = await pide(cfg.api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev) });
         if (!r.ok) throw new Error('No llega al ordenador de la demo. ¿Estáis en la misma wifi?');
         anota(ev, true); return ev;
       }
@@ -64,7 +66,7 @@
       let avisarListo; primera = new Promise((ok) => { avisarListo = ok; });
       const sondea = async () => {
         try {
-          const r = await fetch(`${cfg.api}?desde=${desde}`, { cache: 'no-store' });
+          const r = await pide(`${cfg.api}?desde=${desde}`, {}, 6000);
           const j = await r.json();
           if (j.reinicio) desde = 0;
           (j.ev || []).forEach((ev) => {
@@ -104,7 +106,7 @@
     async function publicarCarta(parche) {
       parche.ver = Date.now();
       if (modo === 'red') {
-        const r = await fetch(cfg.api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: 'carta', id: 'carta', ts: parche.ver, datos: parche }), cache: 'no-store' }).catch(() => null);
+        const r = await pide(cfg.api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: 'carta', id: 'carta', ts: parche.ver, datos: parche }) }).catch(() => null);
         if (!r || !r.ok) return { ok: false };
         cartaRed = parche; return { ok: true, todos: true };
       }
@@ -127,7 +129,8 @@
         if (!r.ok) throw new Error(j.message || 'No se ha podido enviar el pedido');
         return { id: j.id, codigo: j.codigo, token: j.token, total: Number(j.total) };
       }
-      const ev = { t: 'pedido', id: raiz.MC.uuid(), codigo: raiz.MC.codigo(), mesa: p.mesa, pago: p.pago, nota: p.nota || '', total: p.total, alcohol: !!p.alcohol, pagoDemo: !!p.pagoDemo, metodo: ['tarjeta', 'bizum', 'wallet'].includes(p.metodo) ? p.metodo : '',
+      // id y código pueden venir del intento anterior: si la respuesta se perdió pero el pedido llegó, el reintento no lo duplica
+      const ev = { t: 'pedido', id: /^[0-9a-f-]{36}$/.test(p.id || '') ? p.id : raiz.MC.uuid(), codigo: /^[A-Z0-9]{5}$/.test(p.codigo || '') ? p.codigo : raiz.MC.codigo(), mesa: p.mesa, pago: p.pago, nota: p.nota || '', total: p.total, alcohol: !!p.alcohol, pagoDemo: !!p.pagoDemo, metodo: ['tarjeta', 'bizum', 'wallet'].includes(p.metodo) ? p.metodo : '',
         lineas: p.lineas.map((l) => ({ id: l.id, nombre: l.nombre, cant: l.cant, sel: l.sel, eleccion: l.eleccion, nota: l.nota, unidad: l.unidad, importe: l.importe })) };
       await emite(ev);
       return { id: ev.id, codigo: ev.codigo, token: null, total: ev.total };
