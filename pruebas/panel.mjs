@@ -44,7 +44,7 @@ const pideCliente = async (cli, id, pago = 'efectivo', nota = '') => {
   await cli.click(`#pagos input[value="${pago}"]`);
   if (nota) await cli.type('#pedidoNota', nota);
   await cli.click('#pedidoEnviar'); await espera(700);
-  if (await cli.$eval('#seguimiento', (d) => d.open)) { await cli.keyboard.press('Escape'); await espera(200); }
+  if (await cli.$eval('#confirmacion', (d) => d.open)) { await cli.keyboard.press('Escape'); await espera(200); }
 };
 
 try {
@@ -76,8 +76,7 @@ try {
   ok((await texto(pan, '#nPrep')) === '1', 'pasa a «Preparando»');
   await cli.bringToFront();
   await cli.click('#btnPedido'); await espera(500);
-  const pasos = await cli.$$eval('.seg', (xs) => xs.map((x) => x.querySelector('.ahora, .hecho:last-child')?.textContent || ''));
-  ok(pasos.some((t) => /Prepar/i.test(t)), `el cliente lo ve en preparación (${pasos.join(' / ')})`);
+  ok(await cli.$eval('#pedido', (d) => d.open) && !(await cli.$('.seg-pasos')), 'el cliente ya no sigue estados: la bolsa abre «Mi pedido»');
   await cli.keyboard.press('Escape'); await espera(200);
   await pan.bringToFront();
   await pan.click('#l-preparando .comanda .btn'); await espera(500); // Servido

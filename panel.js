@@ -559,6 +559,11 @@
   if (modo === 'sinconfig' || !MC || !F0) { ver('config'); return; }
   if (modo !== 'supabase') {
     $('#enlaceWeb').href = `${WEB}?mesa=4`;
+    if (cfg.modo === 'red') { // demo con el móvil: los pedidos llegan del móvil por la wifi, no de este navegador
+      const n = $$('#v-demo .nota');
+      if (n[0]) n[0].innerHTML = '<b>Demo con el móvil de ImpactWere.</b> Los pedidos llegan desde el móvil por la wifi de casa y se borran al cerrar la demo. Usa datos inventados. <a href="privacidad.html">Privacidad y qué se guarda</a>';
+      if (n[1]) n[1].textContent = 'Para probarlo: entra, abre «Probar con el móvil», escanea el QR de una mesa con el móvil (misma wifi), pide y míralo llegar en «Comandas».';
+    }
     $('#b-demo').addEventListener('click', () => { activaSonido(); sessionStorage.setItem('mc-panel-demo', '1'); dentro(fuenteEnlace()); });
     if (sessionStorage.getItem('mc-panel-demo') === '1') dentro(fuenteEnlace()); else ver('demo');
   } else entrarSupabase();

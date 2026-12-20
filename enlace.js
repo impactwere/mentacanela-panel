@@ -79,7 +79,7 @@
       sondea();
     }
 
-    // ---------------------------------------------------------------- escuchar (panel y seguimiento del cliente)
+    // ---------------------------------------------------------------- escuchar (panel)
     function escuchar(f) {
       oyentes.add(f);
       const vigentes = historial();
@@ -140,24 +140,11 @@
         return { ok: true };
       }
       return emite({ t: 'aviso', id: raiz.MC.uuid(), mesa, tipo: tipo === 'cuenta' ? 'cuenta' : 'camarero' }); }
-    /** Sigue el estado de un pedido. cb({estado, pagado}). Devuelve la función para dejar de seguirlo. */
-    function seguirPedido(id, token, cb) {
-      if (modo === 'supabase') {
-        const s = cfg.supabase; let vivo = true;
-        const mira = async () => {
-          if (!vivo) return;
-          try { const r = await fetch(`${s.url}/rest/v1/rpc/ver_pedido`, { method: 'POST', headers: { apikey: s.clave, Authorization: `Bearer ${s.clave}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_id: id, p_token: token }) }); const j = await r.json(); if (j && j.estado) cb({ estado: j.estado, pagado: !!j.pagado }); } catch (_) { /* reintenta */ }
-          if (vivo) setTimeout(mira, 6000);
-        };
-        mira(); return () => { vivo = false; };
-      }
-      return escuchar((ev) => { if (ev.t === 'estado' && ev.id === id) cb({ estado: ev.estado, pagado: !!ev.pagado }); });
-    }
     // ---------------------------------------------------------------- acciones del panel (demo y local)
     const cambiarEstado = (id, estado, extra = {}) => emite(Object.assign({ t: 'estado', id, estado }, extra));
     const atenderAviso = (id) => emite({ t: 'aviso-ok', id });
     const sinRed = () => modo === 'red' && !conectado;
-    return { modo, canal, escuchar, cargarCarta, publicarCarta, alCambiarCarta, enviarPedido, avisar, seguirPedido, cambiarEstado, atenderAviso, sinRed };
+    return { modo, canal, escuchar, cargarCarta, publicarCarta, alCambiarCarta, enviarPedido, avisar, cambiarEstado, atenderAviso, sinRed };
   }
   raiz.MCEnlace = { crear };
 })(typeof window !== 'undefined' ? window : globalThis);
