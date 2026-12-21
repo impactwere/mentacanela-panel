@@ -159,7 +159,7 @@
   }
   function compruebaConexion() {
     const mal = !navigator.onLine || (fuente && fuente.sinRed());
-    const c = $('#conexion'); c.dataset.ok = mal ? 'no' : 'si'; c.lastElementChild.textContent = mal ? 'Sin conexión' : cfg.modo === 'red' ? 'Demo con el móvil (wifi)' : modo === 'local' ? 'Modo prueba (este navegador)' : 'Conectado';
+    const c = $('#conexion'); c.dataset.ok = mal ? 'no' : 'si'; c.lastElementChild.textContent = mal ? 'Sin conexión' : cfg.modo === 'red' ? 'Demo con el móvil (wifi)' : cfg.modo === 'nube' ? 'Demo en internet' : modo === 'local' ? 'Modo prueba (este navegador)' : 'Conectado';
   }
 
   // versiones de la carta que ha visto este panel: cada pedido se revisa con la que estaba vigente cuando se hizo
@@ -551,6 +551,7 @@
     $('#probarURL').textContent = url; $('#probarAbrir').href = url;
     const e = $('#probarEstado');
     if (enRed) { e.dataset.ok = 'si'; e.textContent = 'Demo con el móvil activa: el móvil tiene que estar en la misma wifi que este ordenador.'; }
+    else if (cfg.modo === 'nube') { e.dataset.ok = 'si'; e.textContent = 'Demo en internet: escanéalo con cualquier móvil (con datos o con wifi) y el pedido llega aquí en un par de segundos.'; }
     else if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { e.dataset.ok = 'no'; e.textContent = 'Así el móvil no llega a este ordenador. Arranca la demo con «python pruebas/demo-movil.py» (en la carpeta de la web) y abre el panel con la dirección que te da.'; }
     else { e.dataset.ok = 'no'; e.textContent = 'En esta versión publicada el pedido del móvil no llega a este panel (la demo no tiene servidor). Para probarlo de verdad, arranca la demo con «python pruebas/demo-movil.py».'; }
   }

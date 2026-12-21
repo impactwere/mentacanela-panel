@@ -15,13 +15,14 @@
 <main class="legal" id="principal">
   <a class="legal-volver" href="./">← Volver al panel</a>
   <h1>Privacidad y almacenamiento del panel</h1>
-  <p class="legal-aviso">Este panel es una <b>demostración</b> de ImpactWere para MentaCanela: no es el panel real del local. Solo muestra los pedidos de prueba hechos en este mismo navegador.</p>
+  <p class="legal-aviso">Este panel es una <b>demostración</b> de ImpactWere para MentaCanela: no es el panel real del local. Muestra los pedidos de prueba que hace cualquiera desde la carta de demostración.</p>
 
   <h2 id="titular">Quién es el titular</h2>
   <p>ImpactWere (NIF 03249196D, Travesía Medina, 2, Guadalajara · impactwere@gmail.com). Datos completos en su <a href="https://impactwere.com/legal.html#aviso">aviso legal</a>.</p>
 
   <h2 id="privacidad">Qué datos se tratan</h2>
-  <p>En la demostración no se envía nada a ningún servidor: los pedidos, las mesas y los cambios de carta viven en tu navegador. No hay cookies, analítica ni seguimiento, y las letras e imágenes se sirven desde esta misma web. Usa solo datos inventados.</p>
+  <p>Para que la carta y el panel de prueba se hablen desde cualquier móvil, cada pedido y aviso de prueba viaja a una base de datos de <b>Supabase</b> (Supabase Inc., encargado del tratamiento; servidores en la Unión Europea, en París). Se guarda solo lo que forma el pedido: mesa, productos, opciones, notas, forma de pago (siempre simulada) y hora. No se piden nombres, teléfonos ni correos. <b>Lo ve cualquiera que abra este panel de prueba</b>, y se borra solo a las 24 horas. Supabase registra, por seguridad, la dirección IP de cada conexión en sus registros técnicos durante un tiempo limitado.</p>
+  <p>Los cambios de carta que hagas aquí (agotados, precios) también se comparten con quien abra la demostración y vuelven a la carta original en 12 horas. No hay cookies, analítica ni seguimiento, y las letras e imágenes se sirven desde esta misma web. Usa solo datos inventados.</p>
   <p>Si el local adopta el panel, el acceso será con usuario, contraseña y segundo factor, y esta página recogerá su tratamiento real antes de usarlo con clientes.</p>
 
   <h2 id="almacenamiento">Qué se guarda en tu navegador</h2>
@@ -30,8 +31,6 @@
       <thead><tr><th scope="col">Nombre</th><th scope="col">Tipo</th><th scope="col">Para qué</th><th scope="col">Cuánto dura</th></tr></thead>
       <tbody>
         <tr><td><code>mc-panel-demo</code></td><td>sessionStorage</td><td>Recordar que has entrado en la demostración.</td><td>Se borra al cerrar la pestaña o al salir.</td></tr>
-        <tr><td><code>mc-log-…</code></td><td>localStorage</td><td>Los pedidos y avisos de prueba que llegan de la carta abierta en este navegador.</td><td>Se descartan a las 12 horas.</td></tr>
-        <tr><td><code>mc-carta-…</code></td><td>localStorage</td><td>La carta con tus cambios (precios, agotados, mesas).</td><td>Hasta que borras los datos del sitio.</td></tr>
         <tr><td><code>mc-panel-cartas-…</code></td><td>localStorage</td><td>Las últimas versiones de la carta, para poder deshacer un cambio.</td><td>Se guardan las 25 últimas, hasta que borras los datos del sitio.</td></tr>
       </tbody>
     </table>
