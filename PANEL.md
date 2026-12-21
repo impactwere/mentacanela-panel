@@ -19,7 +19,7 @@ Para el local de verdad:
 
 ## Qué protege la base de datos (probado en `pruebas/supabase.mjs`)
 
-- La web (clave anon) solo puede leer la carta y llamar a `crear_pedido`, `ver_pedido` (con el token de su pedido) y `crear_aviso`.
+- La web (clave anon) solo puede leer la carta y llamar a `crear_pedido` y `ver_pedido` (con el token de su pedido). `crear_aviso` y la tabla `avisos` siguen en `instalar.sql` pero ya no se usan: la web no tiene botones de camarero ni cuenta (se quitaron en 2026-12-21).
 - `crear_pedido` recalcula cada precio con la carta guardada: opciones obligatorias, máximos, suplementos, agotados, ocultos,
   desayunos hasta su hora, mesas que existen. El total que mande el móvil no se usa.
 - Frenos: 8 pedidos por mesa cada 10 minutos, 60 por minuto en total; avisos repetidos en 2 minutos no se duplican.

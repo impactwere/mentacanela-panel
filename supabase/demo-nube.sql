@@ -25,7 +25,7 @@ declare
   ts numeric;
   nuevo bigint;
 begin
-  if jsonb_typeof(p_ev) <> 'object' or t is null or t not in ('pedido', 'estado', 'aviso', 'aviso-ok', 'carta') then
+  if jsonb_typeof(p_ev) <> 'object' or t is null or t not in ('pedido', 'estado', 'carta') then
     raise exception 'Evento no válido';
   end if;
   if octet_length(p_ev::text) > (case when t = 'carta' then 200000 else 30000 end) then

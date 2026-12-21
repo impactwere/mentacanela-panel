@@ -1,4 +1,4 @@
-/* MentaCanela · panel del local: comandas por mesa en vivo, avisos de mesa, carta (agotados, precios, productos nuevos),
+/* MentaCanela · panel del local: comandas por mesa en vivo, carta (agotados, precios, productos nuevos),
    horario y ajustes, y los QR de cada mesa para imprimir.
    - local: los datos no salen del navegador. Sin contraseña: es una demostración.
    - supabase: correo + contraseña + código de 6 cifras (como el panel de Kebab San Roque); permisos con RLS (es_admin).
@@ -32,29 +32,24 @@
   // ================================================================ fuentes de datos
   function fuenteEnlace() {
     const en = window.MCEnlace.crear(cfg);
-    return { escuchar: (cb) => { en.escuchar(cb); }, cambiarEstado: (id, e, x) => en.cambiarEstado(id, e, x), atenderAviso: (id) => en.atenderAviso(id),
+    return { escuchar: (cb) => { en.escuchar(cb); }, cambiarEstado: (id, e, x) => en.cambiarEstado(id, e, x),
       cargarParche: () => en.cargarCarta(), publicarParche: (p) => en.publicarCarta(p), probar: (p) => en.enviarPedido(p), sinRed: () => en.sinRed() };
   }
   function fuenteSupabase(sb) {
     let caido = false;
     const mesaDe = (m) => (m === 'barra' ? 'barra' : Number(m));
     const pedido = (r) => ({ t: 'pedido', id: r.id, codigo: r.codigo, mesa: mesaDe(r.mesa), pago: r.pago, nota: r.nota || '', total: Number(r.total), lineas: r.lineas || [], alcohol: !!r.alcohol, pagoDemo: false, ts: Date.parse(r.creado), estado: r.estado, pagado: !!r.pagado });
-    const aviso = (a) => ({ t: 'aviso', id: a.id, mesa: mesaDe(a.mesa), tipo: a.tipo, ts: Date.parse(a.creado) });
     return {
       async escuchar(cb) {
         const desde = new Date(Date.now() - 12 * 3600e3).toISOString();
         const { data: ps, error } = await sb.from('pedidos').select('*').gte('creado', desde).order('creado');
         if (error) { caido = true; toast('No se han podido leer los pedidos. Revisa la conexión.', true); }
         (ps || []).forEach((r) => cb(pedido(r)));
-        const { data: as } = await sb.from('avisos').select('*').eq('atendido', false).gte('creado', desde);
-        (as || []).forEach((a) => cb(aviso(a)));
         sb.channel('local')
           .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos' }, (p) => { const r = p.new; if (!r || !r.id) return; cb(p.eventType === 'INSERT' ? pedido(r) : { t: 'estado', id: r.id, estado: r.estado, pagado: !!r.pagado }); })
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'avisos' }, (p) => { const a = p.new; if (!a || !a.id) return; if (p.eventType === 'INSERT') cb(aviso(a)); else if (a.atendido) cb({ t: 'aviso-ok', id: a.id }); })
           .subscribe((st) => { caido = st !== 'SUBSCRIBED'; });
       },
       async cambiarEstado(id, estado, extra = {}) { const c = { estado }; if ('pagado' in extra) c.pagado = !!extra.pagado; const { error } = await sb.from('pedidos').update(c).eq('id', id); if (error) throw error; },
-      async atenderAviso(id) { const { error } = await sb.from('avisos').update({ atendido: true }).eq('id', id); if (error) throw error; },
       async cargarParche() { const { data } = await sb.from('carta').select('parche').eq('id', 1).maybeSingle(); return data ? data.parche : null; },
       async publicarParche(parche) { parche.ver = Date.now(); const datos = MC.aplicaParche(F0, parche); const { error } = await sb.from('carta').upsert({ id: 1, parche, datos, actualizado: new Date().toISOString() }); if (error) throw error; return { ok: true, todos: true }; },
       probar: null,
@@ -129,7 +124,7 @@
   }
   function suena(tipo) {
     if (!sonido || !audio) return;
-    const notas = tipo === 'aviso' ? [880, 660, 880, 660] : tipo === 'recuerda' ? [740] : [660, 880, 1175];
+    const notas = tipo === 'recuerda' ? [740] : [660, 880, 1175];
     notas.forEach((f, i) => { const o = audio.createOscillator(), g = audio.createGain(); const t = audio.currentTime + i * 0.17; o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.17); });
   }
   $('#b-sonido').addEventListener('click', () => { if (sonido) { sonido = false; const b = $('#b-sonido'); b.setAttribute('aria-pressed', 'false'); b.textContent = '🔔 Activar sonido'; } else { activaSonido(); suena('pedido'); } });
@@ -138,7 +133,7 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !$('#v-app').hidden) pantallaEncendida(); });
 
   // ================================================================ estado
-  const pedidos = new Map(), avisos = new Map(), estadosPendientes = new Map(), atendidos = new Set();
+  const pedidos = new Map(), estadosPendientes = new Map();
   let guardada = copia(F0), borrador = copia(F0), sucio = false, arrancado = false;
 
   async function dentro(f) {
@@ -152,8 +147,8 @@
     pintaCarta(); pintaAjustes(); pintaFiltro(); pintaComandas();
     await fuente.escuchar(llega);
     setTimeout(() => { arrancado = true; }, 1500);
-    pintaComandas(); pintaAvisos();
-    setInterval(() => { pintaComandas(true); pintaAvisos(); compruebaConexion(); }, 30000);
+    pintaComandas();
+    setInterval(() => { pintaComandas(true); compruebaConexion(); }, 30000);
     setInterval(() => { if ([...pedidos.values()].some((p) => p.estado === 'nuevo' && Date.now() - p.ts > 60000)) suena('recuerda'); }, 45000);
     setInterval(compruebaConexion, 5000);
   }
@@ -205,30 +200,13 @@
       if (MC.ESTADOS[ev.estado] || ev.estado === 'cancelado') p.estado = ev.estado;
       if ('pagado' in ev) p.pagado = !!ev.pagado;
       p.recien = false; pintaComandas();
-    } else if (ev.t === 'aviso') {
-      if (avisos.has(ev.id) || Date.now() - (ev.ts || 0) > 2 * 3600e3) return;
-      avisos.set(ev.id, ev);
-      if (reciente) { suena('aviso'); anuncia(`La ${ev.mesa === 'barra' ? 'barra' : `mesa ${ev.mesa}`} ${ev.tipo === 'cuenta' ? 'pide la cuenta' : 'llama al camarero'}`); }
-      pintaAvisos();
-    } else if (ev.t === 'aviso-ok') { atendidos.add(ev.id); avisos.delete(ev.id); pintaAvisos(); }
+    }
   }
 
-  // ================================================================ avisos de mesa
+  // ================================================================ utilidades de hora y mesa
   const hace = (ts) => { const m = Math.max(0, Math.round((Date.now() - ts) / 60000)); return m < 1 ? 'ahora mismo' : m < 60 ? `hace ${m} min` : `hace ${Math.floor(m / 60)} h ${m % 60} min`; };
   const hora = (ts) => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(new Date(ts));
   const mesaTxt = (m) => (m === 'barra' ? 'Barra' : `Mesa ${m}`);
-  function pintaAvisos() {
-    const c = $('#avisos'); c.innerHTML = '';
-    const l = [...avisos.values()].filter((a) => a && !atendidos.has(a.id) && Date.now() - a.ts < 2 * 3600e3).sort((a, b) => a.ts - b.ts);
-    c.hidden = !l.length;
-    for (const a of l) {
-      const d = el('div', 'aviso-mesa');
-      d.append(el('b', '', mesaTxt(a.mesa)), el('span', '', a.tipo === 'cuenta' ? 'pide la cuenta' : 'llama al camarero'), el('small', '', hace(a.ts)));
-      const b = el('button', 'btn btn-peq', 'Atendido'); b.type = 'button';
-      b.addEventListener('click', async () => { b.disabled = true; try { await fuente.atenderAviso(a.id); atendidos.add(a.id); avisos.delete(a.id); pintaAvisos(); } catch (_) { b.disabled = false; toast('No se ha podido marcar. Revisa la conexión.', true); } });
-      d.append(b); c.append(d);
-    }
-  }
 
   // ================================================================ comandas
   let verTodosServidos = false;
@@ -568,5 +546,5 @@
     $('#b-demo').addEventListener('click', () => { activaSonido(); sessionStorage.setItem('mc-panel-demo', '1'); dentro(fuenteEnlace()); });
     if (sessionStorage.getItem('mc-panel-demo') === '1') dentro(fuenteEnlace()); else ver('demo');
   } else entrarSupabase();
-  window.MCPanel = { pedidos, avisos, parcheDe, guardada: () => guardada };
+  window.MCPanel = { pedidos, parcheDe, guardada: () => guardada };
 })();

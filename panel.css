@@ -74,11 +74,6 @@ input:focus, select:focus { border-color: var(--menta); outline: none; box-shado
 @media (max-width: 560px) { .barra .marca { display: none; } .conexion span { display: none; } }
 .demo-aviso { margin: 0; padding: 8px 16px; background: var(--amarillo); color: #5A3E00; font-size: 14px; text-align: center; }
 
-/* ---------------------------------------------------------------- avisos de mesa */
-.avisos { position: sticky; top: 60px; z-index: 15; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; background: #FDECC8; border-bottom: 1px solid #F0D28C; }
-.aviso-mesa { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 999px; background: #fff; box-shadow: var(--sombra); font-weight: 600; animation: late 1.4s ease-in-out 3; }
-.aviso-mesa b { font-family: var(--t); font-size: 20px; font-weight: 500; }
-.aviso-mesa small { color: var(--tinta-2); font-weight: 500; }
 @keyframes late { 50% { box-shadow: 0 0 0 6px rgba(226, 73, 47, .35); } }
 
 /* ---------------------------------------------------------------- comandas */
@@ -210,7 +205,7 @@ input:focus, select:focus { border-color: var(--menta); outline: none; box-shado
 @media print {
   @page { size: A4; margin: 10mm; }
   body { background: #fff; }
-  .barra, .demo-aviso, .avisos, .no-imprimir, .guardar, .toast, #p-comandas, #p-carta, #p-ajustes { display: none !important; }
+  .barra, .demo-aviso, .no-imprimir, .guardar, .toast, #p-comandas, #p-carta, #p-ajustes { display: none !important; }
   #p-mesas { display: block !important; padding: 0; width: 100%; }
   .qrs { grid-template-columns: repeat(2, 1fr); gap: 8mm; }
   .qr-tarjeta { border: 1px dashed #999; border-radius: 6mm; height: 88mm; padding: 6mm; page-break-inside: avoid; }

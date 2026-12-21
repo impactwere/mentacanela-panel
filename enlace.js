@@ -153,19 +153,10 @@
       await emite(ev);
       return { id: ev.id, codigo: ev.codigo, token: null, total: ev.total };
     }
-    async function avisar(mesa, tipo) {
-      if (modo === 'supabase') {
-        const s = cfg.supabase;
-        const r = await fetch(`${s.url}/rest/v1/rpc/crear_aviso`, { method: 'POST', headers: { apikey: s.clave, Authorization: `Bearer ${s.clave}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_mesa: String(mesa), p_tipo: tipo === 'cuenta' ? 'cuenta' : 'camarero' }) });
-        if (!r.ok) throw new Error('No se ha podido avisar');
-        return { ok: true };
-      }
-      return emite({ t: 'aviso', id: raiz.MC.uuid(), mesa, tipo: tipo === 'cuenta' ? 'cuenta' : 'camarero' }); }
     // ---------------------------------------------------------------- acciones del panel (demo y local)
     const cambiarEstado = (id, estado, extra = {}) => emite(Object.assign({ t: 'estado', id, estado }, extra));
-    const atenderAviso = (id) => emite({ t: 'aviso-ok', id });
     const sinRed = () => remoto && !conectado;
-    return { modo, canal, escuchar, cargarCarta, publicarCarta, alCambiarCarta, enviarPedido, avisar, cambiarEstado, atenderAviso, sinRed };
+    return { modo, canal, escuchar, cargarCarta, publicarCarta, alCambiarCarta, enviarPedido, cambiarEstado, sinRed };
   }
   raiz.MCEnlace = { crear };
 })(typeof window !== 'undefined' ? window : globalThis);

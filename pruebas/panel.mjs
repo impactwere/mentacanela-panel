@@ -86,13 +86,8 @@ try {
   await pan.click('#l-servido .comanda .btn'); await espera(500);
   ok((await texto(pan, '#l-servido .comanda')).includes('Efectivo · cobrado'), 'queda cobrado');
 
-  // avisos
-  await cli.bringToFront();
-  await cli.click('[data-aviso="cuenta"]'); await espera(600);
-  ok((await pan.$eval('#avisos', (e) => !e.hidden && e.textContent)) && /Mesa 2.*pide la cuenta/.test(await texto(pan, '#avisos')), 'sale el aviso «Mesa 2 pide la cuenta»');
-  await pan.bringToFront();
-  await pan.click('#avisos .btn'); await espera(400);
-  ok(await pan.$eval('#avisos', (e) => e.hidden), 'al pulsar «Atendido» se quita');
+  // sin avisos de mesa (se quitaron)
+  ok(!(await pan.$('#avisos')) && !(await cli.$('[data-aviso]')), 'ni la carta tiene botones de camarero/cuenta ni el panel zona de avisos');
 
   // pedido amañado: el móvil dice 1 € por una tarta de 5 €
   await cli.evaluate(() => { const e = window.MCWeb.enlace; return e.enviarPedido({ mesa: 3, pago: 'efectivo', nota: '', total: 1, alcohol: false, lineas: [{ id: 'red-velvet', nombre: 'Tarta Red Velvet', cant: 1, sel: {}, nota: '', unidad: 1, importe: 1 }] }); });

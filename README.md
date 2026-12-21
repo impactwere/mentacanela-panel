@@ -5,7 +5,6 @@ Pantalla para la barra (tablet, ordenador o el propio TPV) y para el móvil del 
 - **Comandas** en vivo por mesa: Nuevos → Preparando → Servidos, con sonido, aviso en el título de la pestaña, notas del
   cliente, forma de pago y «Cobrado en efectivo». Revisa cada pedido con la carta vigente cuando se hizo y avisa si el total
   no cuadra (y cuánto hay que cobrar).
-- **Avisos de mesa**: «Mesa 3 llama al camarero», «Mesa 5 pide la cuenta», con «Atendido».
 - **Carta**: agotado y quitar/poner al momento; precios, nombres y productos nuevos con «Guardar cambios». Llega en vivo a la web.
   «Editar» en cada producto abre su ficha (foto, nombre, precio, descripción, los 14 alérgenos con iconos, agotado y visible) y
   la publica al guardar. Los iconos y las fotos (`img/iconos`, `img/fotos`) los copia `construir.py --panel` desde la web.
