@@ -42,6 +42,16 @@
   function platos(F) { const v = []; for (const s of F.secciones || []) for (const p of s.platos || []) v.push(Object.assign({}, p, { sec: s.id, secNombre: s.nombre, soloHasta: p.soloHasta || s.soloHasta || null })); return v; }
   function plato(F, id) { for (const s of F.secciones || []) for (const p of s.platos || []) if (p.id === id) return Object.assign({}, p, { sec: s.id, secNombre: s.nombre, soloHasta: p.soloHasta || s.soloHasta || null }); return null; }
   function grupo(F, id) { return (F.grupos || {})[id] || null; }
+  /** Foto según lo elegido: la variante con más condiciones cumplidas (todas las suyas) o, si ninguna, la de siempre.
+      p.variantes = [{ si: { pan: 'integral' }, foto: 'tostada-tomate--integral' }, …] */
+  function fotoSel(p, sel) {
+    let mejor = (p && p.foto) || '', n = 0;
+    for (const v of (p && p.variantes) || []) {
+      const c = Object.entries((v && v.si) || {});
+      if (v.foto && c.length > n && c.every(([g, it]) => Array.isArray(sel?.[g]) && sel[g].includes(it))) { mejor = v.foto; n = c.length; }
+    }
+    return mejor;
+  }
   /** Desayunos: solo antes de su hora. Devuelve null si se puede pedir o el motivo si no. */
   function fueraDeHora(p, t = ahora()) { return p && p.soloHasta && t.min >= aMin(p.soloHasta) ? `Los desayunos se sirven hasta las ${p.soloHasta}` : null; }
   function desde(F, p) { // precio más bajo posible (para «desde»)
@@ -151,7 +161,7 @@
     if (!cartaValida(C)) return JSON.parse(JSON.stringify(F));
     return C;
   }
-  const api = { aplicaParche, euros, norm, redondea, DIAS, ahora, aMin, horaTxt, tramosTxt, estado, platos, plato, grupo, fueraDeHora, desde, tieneSuplementos, precioUnidad, eleccionTxt, validaLinea, validaPedido, codigo, uuid, ESTADOS, cartaValida,
+  const api = { aplicaParche, euros, norm, redondea, DIAS, ahora, aMin, horaTxt, tramosTxt, estado, platos, plato, grupo, fotoSel, fueraDeHora, desde, tieneSuplementos, precioUnidad, eleccionTxt, validaLinea, validaPedido, codigo, uuid, ESTADOS, cartaValida,
     fijaReloj(x) { relojFijo = x; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.MC = api;
 })(typeof window !== 'undefined' ? window : globalThis);
