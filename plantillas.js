@@ -75,11 +75,6 @@
   function leyendaAlergenosHTML() {
     return ALERGENOS.map(([id, n]) => `<li><img src="${icoAl(id)}" alt="" width="40" height="40" loading="lazy" decoding="async"><span>${esc(n)}</span></li>`).join('');
   }
-  // Consejos de uso de la carta. No se importan reseñas ni identidades de terceros.
-  function resenasHTML(F) {
-    return (F.consejos || []).map((r, i) => `<li class="resena" id="resena-${i}"><div><p>${esc(r.texto)}</p></div>`
-      + `<p class="resena-autor"><span class="resena-ini" aria-hidden="true">${esc((r.nombre || '?').trim().charAt(0))}</span><span><b>${esc(r.nombre)}</b><small>MentaCanela</small></span></p></li>`).join('');
-  }
-  const api = { esc, foto, resenasHTML, cartaHTML, saltosHTML, destacadosHTML, horarioHTML, precioTxt, DESTACADOS, ALERGENOS, NOMBRE_AL, icoAl, alergIcos, leyendaAlergenosHTML };
+  const api = { esc, foto, cartaHTML, saltosHTML, destacadosHTML, horarioHTML, precioTxt, DESTACADOS, ALERGENOS, NOMBRE_AL, icoAl, alergIcos, leyendaAlergenosHTML };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.MCPlantillas = api;
 })(typeof window !== 'undefined' ? window : globalThis);
