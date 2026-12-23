@@ -86,7 +86,7 @@ const falso = (quien) => `(() => {
 // ------------------------------------------------------------ navegador
 const nav = await requiere('puppeteer-core').launch({ protocolTimeout: 30000, executablePath: process.env.CHROME, headless: true, args: ['--no-sandbox', '--lang=es-ES', '--autoplay-policy=no-user-gesture-required'] });
 async function pagina(ctx, url, { ancho = 390, alto = 844, quien = null, rapido = 1 } = {}) {
-  const p = await ctx.newPage(); p.setDefaultTimeout(8000); p.errores = []; const movil = ancho < 800;
+  const p = await ctx.newPage(); p.setDefaultTimeout(8000); p.setDefaultNavigationTimeout(45000); p.errores = []; const movil = ancho < 800;
   await p.setBypassCSP(true); await p.setViewport({ width: ancho, height: alto, isMobile: movil, hasTouch: movil });
   await p.setRequestInterception(true);
   p.on('request', (r) => { const u = r.url(); const js = (body) => r.respond({ status: 200, contentType: 'text/javascript', body });
@@ -214,9 +214,9 @@ try {
   const precio = uno(['3,45', '0.05', '500', '7.2', '12.999']); const nPrecio = MC.redondea(Number(precio.replace(',', '.')));
   await toca(barra, `${fila(a)} .interruptor input`); // agotado
   await pon(jefa, `${fila(b)} .fe-precio input`, precio.replace(',', '.')); await toca(jefa, '#b-guardar'); await espera(600);
-  await Promise.all([toca(barra, `${fila(c)} .interruptor:not(.rojo) input`), toca(jefa, `${fila(d)} .interruptor input`)]); await espera(900); await toca(jefa, `${fila(d)} .interruptor input`); await espera(500); // las dos en el mismo instante
+  await Promise.all([toca(barra, `${fila(c)} .interruptor:not(.rojo) input`), toca(jefa, `${fila(d)} .interruptor input`)]); const libre = () => jefa.waitForFunction((s) => !document.querySelector(s).disabled, { timeout: 15000 }, `${fila(d)} .interruptor input`); /* mientras guarda está bloqueado: un toque ahí se pierde */ await espera(100); await libre(); await toca(jefa, `${fila(d)} .interruptor input`); await espera(100); await libre(); await espera(500); // las dos en el mismo instante
   let C = await carta(); const pl = (x) => MC.plato(C, x) || {};
-  ok(pl(a).agotado === true && pl(b).precio === nPrecio && pl(c).oculto === true, 'dos personas cambian la carta a la vez y no se pisan', JSON.stringify([a, pl(a).agotado, b, pl(b).precio, nPrecio, c, pl(c).oculto]));
+  ok(pl(a).agotado === true && pl(b).precio === nPrecio && pl(c).oculto === true && !pl(d).agotado, 'dos personas cambian la carta a la vez y no se pisan', JSON.stringify([a, pl(a).agotado, b, pl(b).precio, nPrecio, c, pl(c).oculto, d, pl(d).agotado]));
   // la jefa escribe sin guardar mientras la barra agota otro; luego guarda
   await pon(jefa, `${fila(d)} .fe-nombre input`, uno(['Café <b>especial</b>', 'Tarta de la abuela 🎂', "L'été & Cía"])); const nom = await jefa.$eval(`${fila(d)} .fe-nombre input`, (x) => x.value);
   await toca(barra, `${fila(e)} .interruptor input`); await espera(2500);

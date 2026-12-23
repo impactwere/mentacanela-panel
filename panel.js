@@ -88,7 +88,8 @@
     if (!window.supabase) { ver('config'); return; }
     // Cada petición, 12 segundos como mucho: con la wifi colgada, un botón no puede quedarse esperando para siempre.
     // no-store: los pedidos no se quedan en la caché del navegador.
-    const pide = (u, o = {}) => { const c = new AbortController(), t = setTimeout(() => c.abort(), 12000); if (o.signal) o.signal.addEventListener('abort', () => c.abort()); return fetch(u, Object.assign({}, o, { cache: 'no-store', signal: c.signal })).finally(() => clearTimeout(t)); };
+    // Y otros 12 para que termine de llegar: una respuesta a medias ocupaba una de las seis conexiones del navegador, y con seis no entraba ni un pedido.
+    const pide = (u, o = {}) => { const c = new AbortController(), t = setTimeout(() => c.abort(), 12000); if (o.signal) o.signal.addEventListener('abort', () => c.abort()); return fetch(u, Object.assign({}, o, { cache: 'no-store', signal: c.signal })).then((r) => { clearTimeout(t); setTimeout(() => c.abort(), 12000); return r; }, (e) => { clearTimeout(t); throw e; }); };
     const sb = window.supabase.createClient(cfg.supabase.url, cfg.supabase.clave, { auth: { storage: window.sessionStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }, global: { fetch: pide } });
     // Sin red, signOut no borra la sesión del aparato y al recargar se volvía a entrar: se borra siempre, conteste o no el servidor.
     const cierra = async () => { $('#v-app').hidden = true; await Promise.race([sb.auth.signOut().catch(() => {}), new Promise((ok) => setTimeout(ok, 3000))]); for (const k of Object.keys(sessionStorage)) if (k.startsWith('sb-')) sessionStorage.removeItem(k); };
@@ -114,15 +115,16 @@
     const motivo = sessionStorage.getItem('mc-panel-motivo'); if (motivo) { sessionStorage.removeItem('mc-panel-motivo'); msg('m-entrar', motivo); }
     // Si el servidor no contesta al abrir el panel, no es falta de permiso: se dice y se reintenta solo, sin cerrar la sesión.
     let reintento = 0, yaDentro = false;
-    const sinServidor = () => { ver('entrar'); msg('m-entrar', 'No hay conexión con el servidor. Se vuelve a intentar solo cada pocos segundos.'); clearTimeout(reintento); reintento = setTimeout(siguiente, 5000); };
-    async function siguiente() { clearTimeout(reintento); try { await pasoSiguiente(); } catch (_) { sinServidor(); } }
+    // Ya dentro, una comprobación anterior que contesta tarde (wifi mala) no cambia de pantalla: dejaba la barra sin ver los pedidos.
+    const sinServidor = () => { if (yaDentro) return; ver('entrar'); msg('m-entrar', 'No hay conexión con el servidor. Se vuelve a intentar solo cada pocos segundos.'); clearTimeout(reintento); reintento = setTimeout(siguiente, 5000); };
+    async function siguiente() { clearTimeout(reintento); if (yaDentro) return; try { await pasoSiguiente(); } catch (_) { sinServidor(); } }
     async function pasoSiguiente() {
-      const { data: { session } } = await sb.auth.getSession();
+      const { data: { session } } = await sb.auth.getSession(); if (yaDentro) return;
       if (!session) { ver('entrar'); return; }
-      const { data: nivel, error } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+      const { data: nivel, error } = await sb.auth.mfa.getAuthenticatorAssuranceLevel(); if (yaDentro) return;
       if (error) { ver('entrar'); return; }
       if (nivel.currentLevel === 'aal2') { if (Date.now() - horaCodigo(nivel) > HORAS * 3600e3) { await caduca(CADUCADO); return; } await conPermiso(); return; }
-      const { data: f, error: e1 } = await sb.auth.mfa.listFactors(); if (e1 && !(e1.status >= 400 && e1.status < 500 && e1.status !== 429)) { sinServidor(); return; }
+      const { data: f, error: e1 } = await sb.auth.mfa.listFactors(); if (yaDentro) return; if (e1 && !(e1.status >= 400 && e1.status < 500 && e1.status !== 429)) { sinServidor(); return; }
       const hecho = (f?.totp || []).find((x) => x.status === 'verified');
       if (hecho) { factorId = hecho.id; $('#c-codigo').value = ''; msg('m-codigo', ''); ver('codigo'); return; }
       for (const x of (f?.all || [])) if (x.status !== 'verified') await sb.auth.mfa.unenroll({ factorId: x.id });
@@ -423,9 +425,10 @@
   }
   const editando = () => !!document.querySelector('dialog[open]') || (document.activeElement && document.activeElement.matches('#cartaEditor input, #p-ajustes input'));
   /** Trae la carta si otra persona la ha cambiado. Con algo a medio escribir no se toca la pantalla: se junta al guardar. */
+  let trayendo = false; // una lectura a la vez: si la red va lenta no se amontonan delante de la de los pedidos
   async function traeCarta() {
-    if (publicando || sucio || editando()) return;
-    const p = await fuente.cargarParche(); if (!p || !p.ver || p.ver === verActual || publicando || sucio || editando()) return;
+    if (trayendo || publicando || sucio || editando()) return;
+    trayendo = true; let p; try { p = await fuente.cargarParche(); } finally { trayendo = false; } if (!p || !p.ver || p.ver === verActual || publicando || sucio || editando()) return;
     const C = MC.aplicaParche(F0, p); if (!MC.cartaValida(C)) return;
     guardada = C; borrador = copia(C); sincronizado = parcheDe(C); verActual = p.ver; apuntaVersion(p);
     pintaCarta(); pintaAjustes(); pintaFiltro(); if (!$('#p-mesas').hidden) pintaQRs();

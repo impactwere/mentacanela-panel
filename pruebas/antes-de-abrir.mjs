@@ -19,7 +19,8 @@ for (const [n, r] of [['carta', WEB], ['panel', PANEL]]) {
   ok(!huecos.length && !/demostraci[oó]n/i.test(p), `${n}: la privacidad es la del local y está rellena`, huecos.length ? `faltan ${huecos.length} datos` : 'es la de la demostración');
   ok(/NIF/.test(p) && /mailto:|@/.test(p), `${n}: la privacidad dice quién es el titular y cómo escribirle`);
 }
-const w = cs[0].web || cs[1].web || 'https://impactwere.com/mentacanela/'; for (const u of [w, w.replace(/\/$/, '-panel/')]) { const r = await pide(u.replace('https:', 'http:'), { redirect: 'manual' }); ok(r.status === 301 && /^https:/.test(r.headers.get('location') || ''), `${u} obliga a usar HTTPS`, `responde ${r.status}`); }
+const w = cs[0].web || cs[1].web || 'https://impactwere.com/mentacanela/'; ok(new URL(w).host !== 'impactwere.com', 'tiene dirección propia, separada de las demás demos', new URL(w).host);
+for (const u of [w, w.replace(/\/$/, '-panel/')]) { const r = await pide(u.replace('https:', 'http:'), { redirect: 'manual' }); ok(r.status === 301 && /^https:/.test(r.headers.get('location') || ''), `${u} obliga a usar HTTPS`, `responde ${r.status}`); }
 
 console.log('El Supabase del local, visto por un extraño:');
 if (ok(!!url && !!clave, 'está configurado')) {

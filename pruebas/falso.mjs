@@ -24,6 +24,7 @@ export function servidor() { // cada escenario tiene el suyo: así van a la vez 
     if (E.falla) {
       if (E.falla === 'corte') return q.socket.destroy();
       if (E.falla === 'cuelga') return;
+      if (E.falla === 'atasca') { s.writeHead(200, { ...cab, 'Content-Length': 500 }); s.write('[{"id":"1","cod'); return; } // empieza a contestar y se queda ahí
       if (/^guarda/.test(E.falla) && u.pathname.endsWith('crear_pedido')) guarda();
       if (/500/.test(E.falla)) return di(500, { message: 'error interno: relation "public.pedidos" en 10.0.0.3' });
       if (/503/.test(E.falla)) { s.writeHead(503, { ...cab, 'Content-Type': 'text/html' }); return s.end('<html>Service Unavailable</html>'); }
@@ -57,7 +58,7 @@ export function servidor() { // cada escenario tiene el suyo: así van a la vez 
 }
 export const nav = await requiere('puppeteer-core').launch({ executablePath: process.env.CHROME, headless: true, args: ['--no-sandbox', '--lang=es-ES'] });
 export async function abre(E, url, { ancho = 390, rapido = 1 } = {}) {
-  const p = await (await nav.createBrowserContext()).newPage(); p.setDefaultTimeout(8000); p.errores = []; p.dicho = []; p.fuera = [];
+  const p = await (await nav.createBrowserContext()).newPage(); p.setDefaultTimeout(8000); p.setDefaultNavigationTimeout(45000); p.errores = []; p.dicho = []; p.fuera = [];
   await p.setBypassCSP(true); await p.setViewport({ width: ancho, height: 844 }); await p.setRequestInterception(true);
   p.on('request', (r) => { const u = r.url();
     if (/\/conexion\.js/.test(u)) return r.respond({ status: 200, contentType: 'text/javascript', body: `window.MC_CONEXION={modo:'supabase',canal:'x',supabase:{url:'${E.api}',clave:'anon'},web:'${BASE}/WEB_mentacanela/'};` });
@@ -71,6 +72,6 @@ export const vista = (p) => p.evaluate(() => ['config', 'demo', 'entrar', 'alta'
 export const hasta = async (f, ms = 6000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f().catch(() => false)) return true; await espera(80); } return false; };
 export async function panel(E) {
   const p = await abre(E, `${BASE}/WEB_mentacanela-panel/`, { ancho: 1280, rapido: 15 });
-  await hasta(async () => await vista(p) === 'entrar'); await p.evaluate((c) => { document.querySelector('#e-correo').value = 'barra@ejemplo.es'; document.querySelector('#e-clave').value = c; document.querySelector('#f-entrar button[type=submit]').click(); }, CLAVE);
-  await hasta(async () => await vista(p) === 'codigo'); await p.$eval('#c-codigo', (e) => { e.value = '123456'; e.dispatchEvent(new Event('input', { bubbles: true })); }); if (!await hasta(async () => await vista(p) === 'app')) throw new Error(`no entra al panel: ${await vista(p)}`); await espera(400); return p;
+  await hasta(async () => await vista(p) === 'entrar', 25000); await p.evaluate((c) => { document.querySelector('#e-correo').value = 'barra@ejemplo.es'; document.querySelector('#e-clave').value = c; document.querySelector('#f-entrar button[type=submit]').click(); }, CLAVE);
+  await hasta(async () => await vista(p) === 'codigo', 25000); const t0 = Date.now(); await p.$eval('#c-codigo', (e) => { e.value = '123456'; e.dispatchEvent(new Event('input', { bubbles: true })); }); if (!await hasta(async () => await vista(p) === 'app', 25000)) throw new Error(`no entra al panel: ${await vista(p)} ${await p.$eval('#m-codigo', (e) => e.textContent)}`); if (Date.now() - t0 > 4000) console.log(`  (entrar ha tardado ${Date.now() - t0} ms: el ordenador va cargado)`); await espera(400); return p;
 }

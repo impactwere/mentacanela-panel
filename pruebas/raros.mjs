@@ -22,7 +22,7 @@ const srv = http.createServer(async (q, s) => {
 await new Promise((r) => srv.listen(0, '127.0.0.1', r)); const API = `http://127.0.0.1:${srv.address().port}`;
 const nav = await requiere('puppeteer-core').launch({ executablePath: process.env.CHROME, headless: true, args: ['--no-sandbox', '--lang=es-ES'] });
 async function abre(ctx, antes = null, ...a) {
-  const p = await ctx.newPage(); p.errores = []; p.setDefaultTimeout(8000);
+  const p = await ctx.newPage(); p.errores = []; p.setDefaultTimeout(8000); p.setDefaultNavigationTimeout(45000);
   await p.setBypassCSP(true); await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true }); await p.setRequestInterception(true);
   p.on('request', (r) => { const u = r.url();
     if (/\/conexion\.js/.test(u)) return r.respond({ status: 200, contentType: 'text/javascript', body: `window.MC_CONEXION={modo:'supabase',canal:'x',supabase:{url:'${API}',clave:'anon'}};` });

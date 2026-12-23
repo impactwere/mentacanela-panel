@@ -10,7 +10,8 @@
   const lee = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (_) { return d; } };
   const guarda = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } };
   // Con un tope de tiempo: si el ordenador de la demo no contesta (wifi caída), el móvil lo dice en vez de quedarse «Enviando…».
-  const pide = (url, op = {}, ms = 8000) => { const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), ms); return fetch(url, Object.assign({ cache: 'no-store', signal: ctl.signal }, op)).finally(() => clearTimeout(to)); };
+  // El límite vale para que empiece a contestar y, otra vez, para que termine: con la wifi cortada a media respuesta se quedaba en «Enviando…» para siempre.
+  const pide = (url, op = {}, ms = 8000) => { const ctl = new AbortController(); let to = setTimeout(() => ctl.abort(), ms); return fetch(url, Object.assign({ cache: 'no-store', signal: ctl.signal }, op)).then((r) => { clearTimeout(to); setTimeout(() => ctl.abort(), ms); return r; }, (e) => { clearTimeout(to); throw e; }); };
   const clave = (ev) => `${ev.t}|${ev.id}|${ev.ts}|${ev.estado || ''}|${ev.pagado ? 1 : 0}`;
 
   function crear(cfg) {
