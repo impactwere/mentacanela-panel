@@ -11,7 +11,7 @@ import { BASE, cuenta, ok, servidor, nav, abre, vista, panel } from './falso.mjs
 const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'); const MC = createRequire(import.meta.url)(path.join(RAIZ, 'nucleo.js'));
 const t0 = fs.readFileSync(path.join(RAIZ, 'ficha.js'), 'utf8'), F0 = JSON.parse(t0.slice(t0.indexOf('=') + 1).trim().replace(/;\s*$/, ''));
 const copia = (x) => JSON.parse(JSON.stringify(x)); const CARTA = `${BASE}/WEB_mentacanela/?mesa=4#k=${'a'.repeat(32)}`;
-let sem = Number(process.env.SEMILLA || 7) * 48271; const azar = (n) => { sem = (sem * 48271) % 2147483647; return sem % n; };
+const S0 = Number(process.env.SEMILLA || 0); let sem = Number(process.env.SEMILLA || 7) * 48271; const azar = (n) => { sem = (sem * 48271) % 2147483647; return sem % n; };
 const VENENOS = ['"><img src=x onerror="window.__h=1">', "'><svg onload=window.__h=1>", '<script>window.__h=1</script>', 'javascript:window.__h=1', '"><iframe srcdoc="<script>parent.__h=1</script>">', '" onmouseover="window.__h=1" x="', '</textarea></title></style><img src=x onerror=window.__h=1>', '${window.__h=1}{{constructor.constructor("window.__h=1")()}}'];
 const sano = (p) => p.evaluate(() => ({ h: window.__h, malos: [...document.querySelectorAll('*')].filter((e) => e.matches('img[src="x"],iframe,script:not([src]):not([type])') || [...e.attributes].some((a) => /^on/i.test(a.name) || (/^(href|src|action|formaction)$/.test(a.name) && /^\s*javascript:/i.test(a.value)))).map((e) => e.outerHTML.slice(0, 120)), contamina: ({}).peligro })).then((x) => (!x.h && !x.malos.length && !x.contamina ? '' : JSON.stringify(x)));
 const usa = async (p) => { // recorre lo que pinta datos: fichas, pedido, buscador y asistente
@@ -46,5 +46,5 @@ function objetos() {
   const C = MC.aplicaParche(F0, malo); ok(({}).peligro === undefined && ({}).precio === undefined && MC.cartaValida(C) && JSON.stringify(C.secciones) === JSON.stringify(F0.secciones), 'cambios de carta con claves peligrosas (__proto__): se ignoran');
 }
 objetos(); const N = Number(process.env.VECES || 14);
-await Promise.all([envenena, () => destroza(N, 3), () => destroza(N, 4), panelVeneno, direcciones].map((f) => f().catch((e) => { cuenta.mal++; console.log(`  ✗ ${e.stack}`); })));
+await Promise.all([envenena, () => destroza(N, S0 + 3), () => destroza(N, S0 + 4), panelVeneno, direcciones].map((f) => f().catch((e) => { cuenta.mal++; console.log(`  ✗ ${e.stack}`); })));
 console.log(`${cuenta.bien} bien, ${cuenta.mal} mal`); nav.process()?.kill(); process.exit(cuenta.mal ? 1 : 0);
