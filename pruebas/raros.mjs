@@ -1,0 +1,69 @@
+// Cosas raras que hace la gente con la carta (modo «supabase» con un servidor de mentira que no duplica por id, como instalar.sql):
+// recargar mientras se envía, cambiar el pedido tras un fallo de red, dos pestañas, almacenamiento bloqueado o roto y carro de ayer.
+//   python pruebas/servidor.py .. 8796   y   CHROME=<chrome.exe> node pruebas/raros.mjs [http://127.0.0.1:8796]
+import http from 'node:http';
+import { requiere, espera } from './barrido.mjs';
+
+const BASE = (process.argv[2] || 'http://127.0.0.1:8796').replace(/\/$/, ''), WEB = `${BASE}/WEB_mentacanela/`;
+let bien = 0, mal = 0;
+const ok = (c, t, x = '') => { if (c) { bien++; console.log(`  ✓ ${t}`); } else { mal++; console.log(`  ✗ ${t} ${x}`); } };
+const bd = new Map(); let pierde = 0, tarda = 0, datos = null;
+const srv = http.createServer(async (q, s) => {
+  const cab = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Content-Type': 'application/json' };
+  if (q.method === 'OPTIONS') { s.writeHead(204, cab); return s.end(); }
+  let b = ''; for await (const x of q) b += x;
+  if (q.url.startsWith('/rest/v1/carta')) { s.writeHead(200, cab); return s.end(JSON.stringify(datos ? [{ datos }] : [])); }
+  b = JSON.parse(b); const repetido = bd.has(b.p_id);
+  if (!repetido) bd.set(b.p_id, { id: b.p_id, codigo: `AAA${String(bd.size + 1).padStart(2, '3')}`, token: 't', total: b.p_total, lineas: b.p_lineas });
+  if (pierde > 0) { pierde--; return q.socket.destroy(); }
+  if (tarda) await espera(tarda);
+  const x = bd.get(b.p_id); s.writeHead(200, cab); s.end(JSON.stringify({ id: x.id, codigo: x.codigo, token: x.token, total: x.total, ...(repetido ? { repetido: true } : {}) }));
+});
+await new Promise((r) => srv.listen(0, '127.0.0.1', r)); const API = `http://127.0.0.1:${srv.address().port}`;
+const nav = await requiere('puppeteer-core').launch({ executablePath: process.env.CHROME, headless: true, args: ['--no-sandbox', '--lang=es-ES'] });
+async function abre(ctx, antes = null, ...a) {
+  const p = await ctx.newPage(); p.errores = []; p.setDefaultTimeout(8000);
+  await p.setBypassCSP(true); await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true }); await p.setRequestInterception(true);
+  p.on('request', (r) => { const u = r.url();
+    if (/\/conexion\.js/.test(u)) return r.respond({ status: 200, contentType: 'text/javascript', body: `window.MC_CONEXION={modo:'supabase',canal:'x',supabase:{url:'${API}',clave:'anon'}};` });
+    if (!u.startsWith(BASE) && !u.startsWith(API) && !/^(data|blob):/.test(u)) return r.abort(); r.continue(); });
+  p.on('pageerror', (e) => p.errores.push(String(e.message || e)));
+  await p.evaluateOnNewDocument((t) => { let mc; Object.defineProperty(window, 'MC', { configurable: true, get: () => mc, set: (v) => { mc = v; v.fijaReloj(t); } }); }, Date.parse('2026-12-16T09:00:00Z'));
+  if (antes) await p.evaluateOnNewDocument(antes, ...a);
+  await p.goto(`${WEB}?mesa=4`, { waitUntil: 'load' }); await espera(400); return p;
+}
+const simples = (p) => p.evaluate(() => window.MC.platos(window.MCWeb.F()).filter((x) => !(x.grupos || []).length && !x.agotado && !x.oculto).slice(0, 3).map((x) => x.id));
+const mete = (p, id, n = 1) => p.evaluate((i, k) => window.MCWeb.anadeLinea ? window.MCWeb.anadeLinea({ id: i, cant: k, sel: {}, nota: '' }) : null, id, n);
+const envia = async (p) => { await p.evaluate(() => { if (!document.querySelector('#pedido').open) window.MCWeb.abrePedido(); document.querySelector('#pagos input[value="efectivo"]').click(); document.querySelector('#pedidoEnviar').click(); }); };
+const est = (p) => p.evaluate(() => ({ conf: document.querySelector('#confirmacion').open, cod: document.querySelector('#okCodigo').textContent.trim(), err: document.querySelector('#pedidoError').hidden ? '' : document.querySelector('#pedidoError').textContent, carro: window.MCWeb.carro().length, bar: document.querySelector('#pedidoEnviar').textContent }));
+const nuevo = () => nav.createBrowserContext();
+
+try {
+  { bd.clear(); const c = await nuevo(); const p = await abre(c); const [a] = await simples(p); await mete(p, a, 2); tarda = 1500;
+    await envia(p); await espera(300); await p.reload({ waitUntil: 'load' }); await espera(400); tarda = 0; const e0 = await est(p);
+    if (e0.carro) { await envia(p); await espera(600); } const e = await est(p);
+    ok(bd.size === 1 && (e.conf || !e.carro), 'recargar mientras se envía y volver a pedir no duplica el pedido', JSON.stringify([bd.size, e0, e])); await c.close(); }
+  { bd.clear(); const c = await nuevo(); const p = await abre(c); const [a, b] = await simples(p); await mete(p, a); pierde = 3; // Chrome reintenta por su cuenta
+    await envia(p); await espera(900); const e1 = await est(p); pierde = 0; await mete(p, b); await envia(p); await espera(600); const e2 = await est(p);
+    ok(e1.err && bd.size === 1 && /sí (ha llegado|llegó)/.test(e2.err) && e2.err.includes([...bd.values()][0].codigo), 'si se pierde la respuesta y cambia el pedido, se le dice que el primero sí llegó', JSON.stringify([bd.size, e1.err, e2]));
+    await c.close(); }
+  { bd.clear(); const c = await nuevo(); const p = await abre(c); const [a] = await simples(p); await mete(p, a); await envia(p); await espera(600);
+    await p.evaluate(() => document.querySelector('#confirmacion').close()); await mete(p, a); await envia(p); await espera(600);
+    ok(bd.size === 2, 'pedir otra ronda igual sí es otro pedido', String(bd.size)); await c.close(); }
+  { bd.clear(); const c = await nuevo(); const p = await abre(c); const [a] = await simples(p); await mete(p, a); const q = await abre(c); const antes = (await est(q)).carro;
+    await p.bringToFront(); await envia(p); await espera(600); await q.bringToFront(); await espera(300); const e = await est(q);
+    ok(antes === 1 && bd.size === 1 && e.carro === 0, 'con dos pestañas, lo ya enviado no se queda en la otra', JSON.stringify([antes, bd.size, e])); await c.close(); }
+  for (const [t, f] of [['bloqueado', () => { for (const k of ['localStorage', 'sessionStorage']) Object.defineProperty(window, k, { configurable: true, get() { throw new DOMException('no', 'SecurityError'); } }); }], ['lleno', () => { Storage.prototype.setItem = () => { throw new DOMException('no', 'QuotaExceededError'); }; }]]) {
+    bd.clear(); const c = await nuevo(); const p = await abre(c, f); let e = {};
+    try { const [a] = await simples(p); await mete(p, a); await envia(p); await espera(600); e = await est(p); } catch (x) { e = { x: String(x.message).slice(0, 120) }; }
+    ok(bd.size === 1 && e.conf && !p.errores.length, `con el almacenamiento ${t} se puede pedir`, JSON.stringify([bd.size, e, p.errores.slice(0, 2)])); await c.close(); }
+  { const c = await nuevo(); let malos = [];
+    const p0 = await abre(c); const claves = await p0.evaluate(() => { window.MCWeb.anadeLinea({ id: window.MC.platos(window.MCWeb.F())[0].id, cant: 1, sel: {}, nota: '' }); return Object.keys(localStorage); }); await p0.close();
+    for (const v of ['null', '{}', '"hola"', '[null]', '[1,2]', '[{"id":"no-existe","cant":2}]', '[{"id":"x","cant":-3,"sel":null}]', '[{"cant":1e9}]', '{roto', '[[]]']) {
+      const p = await abre(c, (ks, x) => ks.forEach((k) => localStorage.setItem(k, x)), claves, v);
+      const r = await p.evaluate(() => { try { window.MCWeb.abrePedido(); return document.querySelector('#pedido').open && !!document.querySelector('[data-anade]'); } catch (e) { return String(e); } }).catch((e) => String(e.message));
+      if (r !== true || p.errores.length) malos.push([v, r, p.errores[0]]); await p.close(); }
+    ok(claves.length > 0 && !malos.length, 'un carro guardado roto no estropea la página', JSON.stringify([claves, malos])); await c.close(); }
+} catch (e) { mal++; console.log(e.stack); }
+console.log(`${bien} bien, ${mal} mal`);
+nav.process()?.kill(); srv.close(); process.exit(mal ? 1 : 0);

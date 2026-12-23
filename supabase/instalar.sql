@@ -230,7 +230,10 @@ begin
   for i in 1..5 loop cod := cod || substr(alfabeto, 1 + floor(random() * length(alfabeto))::int, 1); end loop;
   insert into public.pedidos (id, codigo, mesa, pago, nota, lineas, total, alcohol)
        values (coalesce(p_id, gen_random_uuid()), cod, p_mesa, p_pago, coalesce(p_nota, ''), lineas, round(total, 2), hay_alcohol) on conflict (id) do nothing returning * into nuevo;
-  if nuevo.id is null then select * into nuevo from public.pedidos where id = p_id; end if; -- dos envíos a la vez del mismo
+  if nuevo.id is null then -- dos envíos a la vez del mismo
+    select * into nuevo from public.pedidos where id = p_id;
+    return jsonb_build_object('id', nuevo.id, 'codigo', nuevo.codigo, 'token', nuevo.token, 'total', nuevo.total, 'repetido', true);
+  end if;
   return jsonb_build_object('id', nuevo.id, 'codigo', nuevo.codigo, 'token', nuevo.token, 'total', nuevo.total);
 end $$;
 

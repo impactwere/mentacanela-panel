@@ -142,7 +142,11 @@
       try {
         const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code });
         if (error) { msg(aviso, /rate|many/i.test(error.message) ? 'Demasiados intentos. Espera unos minutos.' : 'Código incorrecto o caducado.'); $(input).select(); return; }
-        $(input).value = ''; await conPermiso();
+        $(input).value = '';
+        // con la hora del aparato mal no se verían los pedidos o echaría a los segundos con «han pasado 16 horas»: el código lleva la hora del servidor
+        const { data: nv } = await sb.auth.mfa.getAuthenticatorAssuranceLevel(); const srv = nv ? horaCodigo(nv) : 0;
+        if (srv && Math.abs(Date.now() - srv) > 3600e3) { await caduca(`Este aparato tiene mal la fecha o la hora: ahora son las ${new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(srv))}. Ponla en automático en los ajustes y vuelve a entrar.`); return; }
+        await conPermiso();
       } catch (_) { msg(aviso, 'No hay conexión con el servidor.'); } finally { ocupado(form, false); }
     }
     $('#f-alta').addEventListener('submit', (e) => { e.preventDefault(); verifica('#a-codigo', 'm-alta', e.target); });

@@ -27,7 +27,7 @@ const falso = `(() => {
       signOut: async () => { sessionStorage.removeItem('falso'); return {}; },
       mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: S.aal, currentAuthenticationMethods: S.t ? [{ method: 'totp', timestamp: S.t }, { method: 'password', timestamp: S.t }] : [] } }),
         listFactors: async () => ({ data: { totp: [{ id: 'f', status: 'verified' }], all: [{ id: 'f', status: 'verified' }] } }),
-        challengeAndVerify: async ({ code }) => { if (code !== '123456') return { error: { message: 'mal' } }; S.aal = 'aal2'; S.t = Math.floor(Date.now() / 1000); guarda(); return {}; } } },
+        challengeAndVerify: async ({ code }) => { if (code !== '123456') return { error: { message: 'mal' } }; S.aal = 'aal2'; S.t = Math.floor((Date.now() - Number(sessionStorage.getItem('desfase') || 0)) / 1000); guarda(); return {}; } } },
     rpc: async (f) => { ll.push(f); return { data: f === 'es_admin' ? S.aal === 'aal2' : null }; },
     from: () => consulta, channel: () => ({ on() { return this; }, subscribe() {} }),
   }) };
@@ -76,6 +76,8 @@ try {
   await salta(p, 17); ok(await visible(p) === 'entrar' && /16 horas/.test(await p.$eval('#m-entrar', (e) => e.textContent)), 'pero a las 16 horas pide entrar otra vez');
   p = await abre(); await p.type('#e-correo', 'a@ejemplo.es'); await p.type('#e-clave', 'buena'); await p.click('#f-entrar button[type=submit]'); await espera(300); await p.type('#c-codigo', '000000'); await espera(300);
   ok(await visible(p) === 'codigo', 'con un código malo no entra');
+  for (const h of [30, -30]) { p = await abre(); await p.evaluate((x) => sessionStorage.setItem('desfase', String(x * 3600e3)), h); await entra(p); await espera(500);
+    ok(await visible(p) === 'entrar' && /mal la fecha o la hora/.test(await p.$eval('#m-entrar', (e) => e.textContent)), `con el reloj del aparato ${h > 0 ? 'adelantado' : 'atrasado'}, lo dice`, await p.$eval('#m-entrar', (e) => e.textContent)); }
   // marco ajeno: la misma web dentro de otra página (otro origen: una página en blanco)
   const m = await (await nav.createBrowserContext()).newPage();
   await m.setContent(`<iframe src="${PANEL}" sandbox="allow-scripts allow-same-origin" width="800" height="600"></iframe>`); await espera(1500);

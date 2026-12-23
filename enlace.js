@@ -146,7 +146,7 @@
         const j = await r.json().catch(() => ({}));
         // P0001: lo ha rechazado la base de datos con un motivo que se le puede decir al cliente (agotado, cerrado, precios…)
         if (!r.ok) throw Object.assign(new Error(j.message || 'No se ha podido enviar el pedido'), { motivo: j.code === 'P0001' });
-        return { id: j.id, codigo: j.codigo, token: j.token, total: Number(j.total) };
+        return { id: j.id, codigo: j.codigo, token: j.token, total: Number(j.total), repetido: j.repetido === true };
       }
       // id y código pueden venir del intento anterior: si la respuesta se perdió pero el pedido llegó, el reintento no lo duplica
       const ev = { t: 'pedido', id: /^[0-9a-f-]{36}$/.test(p.id || '') ? p.id : raiz.MC.uuid(), codigo: /^[A-Z0-9]{5}$/.test(p.codigo || '') ? p.codigo : raiz.MC.codigo(), mesa: p.mesa, pago: p.pago, nota: p.nota || '', total: p.total, alcohol: !!p.alcohol, pagoDemo: !!p.pagoDemo, metodo: ['tarjeta', 'bizum', 'wallet'].includes(p.metodo) ? p.metodo : '',
