@@ -51,9 +51,9 @@
         const leeTodo = async (tarde) => {
           if (leyendo) return; leyendo = true; const t0 = Date.now();
           try {
-            const { data, error } = await sb.from('pedidos').select('*').gte('creado', new Date(Date.now() - 12 * 3600e3).toISOString()).order('creado');
+            const { data, error } = await sb.from('pedidos').select('*').gte('creado', new Date(Date.now() - 12 * 3600e3).toISOString()).order('creado', { ascending: false }); // primero los últimos: Supabase da como mucho 1.000 filas
             if (error) throw error;
-            caido = false; if (ultimoCambio < t0) (data || []).forEach((r) => da(r, tarde)); // si acabo de cambiar algo, esta lectura es vieja
+            caido = false; if (ultimoCambio < t0) (data || []).slice().sort((a, b) => Date.parse(a.creado) - Date.parse(b.creado)).forEach((r) => da(r, tarde)); // si acabo de cambiar algo, esta lectura es vieja
           } catch (_) { caido = true; if (!tarde) toast('No se han podido leer los pedidos. Revisa la conexión.', true); } finally { leyendo = false; }
         };
         anota = (id, estado, pagado) => vistos.set(id, `${estado}|${!!pagado}`);
@@ -221,23 +221,25 @@
     return { ok: true, lineas: r.pedido.lineas, total: r.pedido.total, cuadra: Math.abs(r.pedido.total - Number(p.total)) < 0.005 };
   }
 
+  // al abrir el panel llegan de golpe todos los pedidos del día: se pinta una vez, no una por pedido
+  let pintando = 0; const pintaLuego = () => { if (!pintando) pintando = setTimeout(() => { pintando = 0; pintaComandas(); }, 30); };
   function llega(ev) {
     if (!ev || !ev.t) return;
     const reciente = arrancado && (Date.now() - (ev.ts || 0) < 120000 || (ev.tarde && ev.estado === 'nuevo')); // el que llega tarde también suena
     if (ev.t === 'pedido') {
       if (pedidos.has(ev.id)) return;
-      const p = Object.assign({}, ev, { estado: ev.estado || 'nuevo', pagado: !!ev.pagado, ts: ev.ts || Date.now() });
+      const p = Object.assign({}, ev, { estado: ev.estado || 'nuevo', pagado: !!ev.pagado, ts: Number(ev.ts) > 0 && Number(ev.ts) < Date.now() + 864e5 ? Number(ev.ts) : Date.now(), lineas: Array.isArray(ev.lineas) ? ev.lineas.filter((l) => l && typeof l === 'object') : [] });
       const pend = estadosPendientes.get(ev.id); if (pend) { p.estado = pend.estado; p.pagado = pend.pagado; estadosPendientes.delete(ev.id); }
       p.rev = revisa(p);
       pedidos.set(p.id, p);
       if (reciente) { p.recien = true; suena('pedido'); anuncia(`Pedido nuevo de la ${p.mesa === 'barra' ? 'barra' : `mesa ${p.mesa}`}`); }
-      pintaComandas();
+      pintaLuego();
     } else if (ev.t === 'estado') {
       const p = pedidos.get(ev.id);
       if (!p) { estadosPendientes.set(ev.id, { estado: ev.estado, pagado: !!ev.pagado }); return; }
       if (MC.ESTADOS[ev.estado] || ev.estado === 'cancelado') p.estado = ev.estado;
       if ('pagado' in ev) p.pagado = !!ev.pagado;
-      p.recien = false; pintaComandas();
+      p.recien = false; pintaLuego();
     }
   }
 
@@ -283,7 +285,7 @@
     for (const k of Object.keys(col)) {
       const l = $(`#l-${k}`); l.innerHTML = '';
       const lista = k === 'servido' && !verTodosServidos ? col[k].slice(0, 6) : col[k];
-      lista.forEach((p) => l.append(tarjeta(p)));
+      lista.forEach((p) => { try { l.append(tarjeta(p)); } catch (e) { const m = el('article', 'comanda'); m.dataset.id = p.id; m.append(el('p', 'com-alerta', `⚠ El pedido #${p.codigo || '—'} ha llegado mal: pregunta en la ${mesaTxt(p.mesa).toLowerCase()}.`)); l.append(m); console.warn('Pedido ilegible', e); } }); // uno roto no esconde los demás
       if (k === 'servido' && col[k].length > 6) { const b = el('button', 'btn btn-2 btn-peq mas-servidos', verTodosServidos ? 'Ver menos' : `Ver los ${col[k].length}`); b.type = 'button'; b.addEventListener('click', () => { verTodosServidos = !verTodosServidos; pintaComandas(); }); l.append(b); }
     }
     $('#sinPedidos').hidden = vivos.length > 0;

@@ -66,4 +66,30 @@ for (const [t, ls, nota] of [['40 líneas con 20.000 opciones cada una', Array.f
 r = await como('anon', { role: 'anon' }, "select public.crear_pedido('04', 'efectivo', '', '[{\"id\":\"red-velvet\",\"cant\":1}]') as r"); ok((await db.query('select mesa from public.pedidos')).rows.every((x) => x.mesa === '4'), 'la mesa «04» cuenta como la 4');
 ok((await db.query("select count(*)::int as n from pg_tables where schemaname = 'public'")).rows[0].n === 5, 'la base de datos sigue entera');
 r = await como('anon', { role: 'anon' }, 'select public.ver_pedido($1::uuid, $2::uuid) as v', [p0.id, '00000000-0000-0000-0000-000000000000']); ok(r.filas?.[0]?.v === null, 'con la clave a cero no se ve un pedido ajeno');
+
+console.log('Horarios: la base de datos y la web dicen lo mismo:');
+{ const hm = () => `${String(azar(24)).padStart(2, '0')}:${uno(['00', '15', '30', '59'])}`; let distintas = 0, n = 0, ej = '';
+  const saltos = ['2026-10-25T00:30Z', '2026-10-25T01:30Z', '2027-03-28T00:59Z', '2027-03-28T01:01Z', '2026-12-31T23:30Z', '2027-02-28T23:59Z'].map((x) => Date.parse(x));
+  for (let k = 0; k < 60; k++) {
+    const H = Array.from({ length: 7 }, (_, i) => ({ dia: MC.DIAS ? MC.DIAS[i] : String(i), tramos: Array.from({ length: azar(3) }, () => [hm(), hm()]).sort() }));
+    const ts = Array.from({ length: 40 }, () => (quiza(30) ? uno(saltos) + azar(7200) * 1000 : Date.now() + azar(400 * 86400) * 1000));
+    const v = (await db.query('select x::float8 as x, public.local_abierto($1::jsonb, to_timestamp(x::float8 / 1000)) as a from unnest($2::text[]) x', [JSON.stringify({ horario: H }), `{${ts.join()}}`])).rows;
+    for (const r1 of v) { n++; const w = MC.estado({ horario: H }, MC.ahora(Number(r1.x))).abierto; if (w !== r1.a) { distintas++; ej = JSON.stringify([new Date(Number(r1.x)).toISOString(), H, w, r1.a]); } }
+  }
+  ok(!distintas, `${n} momentos al azar, con madrugadas y cambios de hora`, `${distintas} distintos: ${ej}`); }
+
+if (process.env.PGPUERTO) { // hace falta un PostgreSQL de verdad: PGlite solo tiene una conexión
+  console.log('A la vez, con 30 conexiones:');
+  const cs = []; for (let k = 0; k < 30; k++) { const c = new PGlite({ extensions: { pgcrypto } }); await c.query("select set_config('request.jwt.claims', '{}', false)"); await c.exec('set role anon'); cs.push(c); }
+  const pide = (c, mesa, id) => c.query("select public.crear_pedido($1, 'efectivo', '', '[{\"id\":\"red-velvet\",\"cant\":1}]', $2::uuid) as r", [mesa, id]).then((x) => x.rows[0].r, (e) => ({ error: e.message }));
+  await db.exec('delete from public.pedidos'); const id = '11111111-1111-4111-8111-111111111111';
+  let v = await Promise.all(cs.map((c) => pide(c, '5', id))); let t = (await db.query('select count(*)::int as n from public.pedidos')).rows[0].n;
+  ok(t === 1 && v.every((x) => x.id === id && x.codigo === v[0].codigo), 'el mismo pedido enviado 30 veces a la vez: uno solo y nadie ve un error', JSON.stringify([t, v.filter((x) => x.error).slice(0, 1)]));
+  await db.exec('delete from public.pedidos'); v = await Promise.all(cs.map((c) => pide(c, '6', crypto.randomUUID()))); t = (await db.query('select count(*)::int as n from public.pedidos')).rows[0].n;
+  ok(t === 15, '30 pedidos a la vez de una mesa: el freno deja 15 justos', JSON.stringify([t, v.find((x) => x.error)]));
+  await db.exec('delete from public.pedidos'); const t0 = Date.now(); for (let k = 0; k < 4; k++) await Promise.all(cs.map((c, i) => pide(c, String(1 + (i % 12)), crypto.randomUUID()))); t = (await db.query('select count(*)::int as n from public.pedidos')).rows[0].n;
+  ok(t === 60, `120 pedidos de golpe entre todas las mesas: el freno deja 60 (${Date.now() - t0} ms)`, String(t));
+  const cod = (await db.query('select count(distinct codigo)::int as n from public.pedidos')).rows[0].n; ok(cod === t, 'todos con código distinto', String(cod));
+  for (const c of cs) await c.close();
+}
 await db.close(); console.log(`\n${bien} bien, ${mal} mal`); process.exit(mal ? 1 : 0);

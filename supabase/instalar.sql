@@ -180,6 +180,7 @@ begin
   if char_length(coalesce(p_nota, '')) > 300 then raise exception 'La nota es demasiado larga'; end if;
   -- freno a abusos: 15 pedidos por mesa cada 10 minutos (un grupo puede pedir cada uno desde su móvil), 60 en la barra, que la
   -- comparten todos, y 60 en total por minuto
+  perform pg_advisory_xact_lock(7201); -- de uno en uno: si no, 30 envíos en el mismo instante se saltan el freno
   if (select count(*) from public.pedidos where mesa = p_mesa and creado > now() - interval '10 minutes') >= (case when p_mesa = 'barra' then 60 else 15 end)
      or (select count(*) from public.pedidos where creado > now() - interval '1 minute') >= 60 then
     raise exception 'Demasiados pedidos seguidos: pídeselo al camarero';
