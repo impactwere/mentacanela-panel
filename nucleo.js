@@ -145,9 +145,10 @@
       for (const p of s.platos) {
         const c = cambios[p.id]; if (!c || typeof c !== 'object') continue;
         for (const k of CAMPOS) if (k in c) p[k] = k === 'alergenos' ? limpiaAlerg(c[k]) : c[k];
+        if ('nombre' in c && !('corto' in c)) delete p.corto; // si le cambian el nombre, el corto de antes ya no vale (salía en el pedido)
       }
     }
-    for (const n of Array.isArray(parche.nuevos) ? parche.nuevos.slice(0, 60) : []) {
+    for (const n of Array.isArray(parche.nuevos) ? parche.nuevos.slice(0, 300) : []) {
       const s = C.secciones.find((x) => x.id === n.sec); const p = n.plato;
       if (!s || !p || typeof p.id !== 'string' || !/^n-[a-z0-9-]{1,40}$/.test(p.id) || s.platos.some((x) => x.id === p.id)) continue;
       const limpio = { id: p.id, nombre: String(p.nombre || '').slice(0, 80), precio: Number(p.precio), desc: String(p.desc || '').slice(0, 240), etiquetas: Array.isArray(p.etiquetas) ? p.etiquetas.filter((e) => typeof e === 'string').slice(0, 3) : [], agotado: !!p.agotado, oculto: !!p.oculto, claves: [] };

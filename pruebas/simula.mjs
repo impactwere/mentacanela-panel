@@ -195,6 +195,13 @@ try {
     const dif = bd.filter((x) => !v.some((y) => y[0] === x.codigo && y[1] === x.estado && y[2] === x.pagado && y[3] === x.total));
     ok(v.length === bd.length && !dif.length, `el panel de ${n} enseña todos los pedidos como están`, JSON.stringify([v.length, bd.length, dif.map((x) => [x.codigo, x.estado, x.pagado]), v.filter((y) => dif.some((x) => x.codigo === y[0]))]));
   }
+  // una cobra y, antes de que la otra se entere, la otra lo pasa de estado: las dos tienen que verlo cobrado
+  { const q = (await raiz("select id::text as id from public.pedidos where pago = 'efectivo' and estado <> 'cancelado' limit 1"))[0];
+    if (q) { await raiz("update public.pedidos set estado = 'nuevo', pagado = false where id = $1::uuid", [q.id]); await espera(3500);
+      const pulsa = (p, t) => p.evaluate((i, x) => { const b = [...document.querySelectorAll(`.comanda[data-id="${i}"] .com-acciones button`)].find((y) => y.textContent === x); if (b) b.click(); return !!b; }, q.id, t);
+      const uno1 = await pulsa(barra, 'Ya ha pagado'); await espera(60); const dos = await pulsa(jefa, 'Empezar a preparar'); await espera(3500);
+      const v = await Promise.all([barra, jefa].map((p) => p.evaluate((i) => { const x = window.MCPanel.pedidos.get(i); return [x.estado, !!x.pagado]; }, q.id)));
+      ok(uno1 && dos && JSON.stringify(v) === '[["preparando",true],["preparando",true]]', 'lo que cobra una persona lo ve cobrado la otra', JSON.stringify([uno1, dos, v])); } }
   // ---------- la carta: las dos a la vez
   for (const p of [barra, jefa]) await toca(p, '[data-pestana="carta"]'); await espera(200);
   const ids = MC.platos(await carta()).filter((x) => !x.agotado && !x.oculto).map((x) => x.id); const coge = () => ids.splice(azar(ids.length), 1)[0];
@@ -215,7 +222,7 @@ try {
   const antes = JSON.stringify((await carta()).secciones);
   for (const malo of ['0', '-3', '0.001', '99999', '', 'e']) { await pon(barra, `${fila(b)} .fe-precio input`, malo); }
   if (await vis(barra, '#b-guardar')) { await toca(barra, '#b-guardar'); await espera(500); } C = await carta();
-  ok(JSON.stringify(C.secciones) === antes, 'un precio que no vale no cambia nada', String(pl(b).precio));
+  ok(JSON.stringify(C.secciones) === antes, 'un precio que no vale no cambia nada', String(pl(b).precio)); await toca(barra, '#b-descartar'); await espera(200);
   // producto nuevo con nombre raro, dos veces el mismo
   await jefa.evaluate(() => document.querySelector('.sec-ed-cab button').click()); await espera(150);
   await jefa.$eval('#n-nombre', (x) => { x.value = 'Roscón <script>alert(1)</script>'; }); await jefa.$eval('#n-precio', (x) => { x.value = '2.75'; }); await toca(jefa, '#b-nuevoOk'); await espera(200); await toca(jefa, '#b-guardar'); await espera(700);

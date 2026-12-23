@@ -164,6 +164,7 @@ declare
   lineas jsonb := '[]'::jsonb; sel jsonb; eleccion text[]; hay_alcohol boolean := false; es_alcohol boolean;
   cod text := ''; alfabeto text := 'ACDEFGHJKMNPQRTUVWXY34679'; i int; nuevo public.pedidos;
 begin
+  if octet_length(coalesce(p_lineas::text, '')) > 60000 then raise exception 'Pedido vacío o demasiado largo'; end if;
   if p_id is not null then
     select * into nuevo from public.pedidos where id = p_id;
     if found then return jsonb_build_object('id', nuevo.id, 'codigo', nuevo.codigo, 'token', nuevo.token, 'total', nuevo.total, 'repetido', true); end if;
@@ -172,6 +173,7 @@ begin
   if d is null then raise exception 'La carta aún no está configurada'; end if;
   if not public.local_abierto(d) then raise exception 'Ahora mismo estamos cerrados'; end if;
   if not public.mesa_valida(coalesce(p_mesa, ''), d) then raise exception 'Mesa no válida'; end if;
+  if p_mesa <> 'barra' then p_mesa := p_mesa::int::text; end if; -- «01» es la mesa 1 (si no, se saltaría el freno por mesa)
   if p_pago not in ('efectivo', 'movil') or coalesce((d -> 'pagos' ->> p_pago)::boolean, false) is not true then raise exception 'Forma de pago no disponible'; end if;
   if p_pago = 'movil' then raise exception 'El pago con el móvil aún no está activo'; end if; -- se activa con la pasarela (Redsys)
   if jsonb_typeof(p_lineas) <> 'array' or jsonb_array_length(p_lineas) not between 1 and 40 then raise exception 'Pedido vacío o demasiado largo'; end if;

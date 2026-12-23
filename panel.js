@@ -64,7 +64,7 @@
         setInterval(() => leeTodo(true), 15000);
         window.addEventListener('online', () => leeTodo(true));
       },
-      async cambiarEstado(id, estado, extra = {}) { const c = { estado }; if ('pagado' in extra) c.pagado = !!extra.pagado; ultimoCambio = Date.now(); const { data, error } = await sb.from('pedidos').update(c).eq('id', id).select('id, estado, pagado'); ultimoCambio = Date.now(); if (error) throw error; if (!data || !data.length) throw new Error('sin permiso'); anota(id, data[0].estado, data[0].pagado); }, // sin filas: la sesión ha caducado o ya no tiene permiso
+      async cambiarEstado(id, estado, extra = {}) { const c = { estado }; if ('pagado' in extra) c.pagado = !!extra.pagado; ultimoCambio = Date.now(); const { data, error } = await sb.from('pedidos').update(c).eq('id', id).select('id, estado, pagado'); ultimoCambio = Date.now(); if (error) throw error; if (!data || !data.length) throw new Error('sin permiso'); anota(id, data[0].estado, data[0].pagado); return data[0]; }, // sin filas: la sesión ha caducado o ya no tiene permiso
       async cargarParche() { const { data, error } = await sb.from('carta').select('parche').eq('id', 1).maybeSingle(); if (error) throw error; return data ? data.parche : null; },
       // Solo escribe si la carta sigue siendo la que se leyó (versión «leida»): si otra persona se ha adelantado, no toca nada y se reintenta.
       async publicarParche(parche, leida) { parche.ver = Math.max(Date.now(), (Number(leida) || 0) + 1); const datos = MC.aplicaParche(F0, parche); const q = sb.from('carta').update({ parche, datos, actualizado: new Date().toISOString() }).eq('id', 1); const { data, error } = await (leida ? q.eq('parche->>ver', String(leida)) : q.is('parche->>ver', null)).select('id'); if (error) throw error; return data && data.length ? { ok: true, todos: true } : { conflicto: true }; },
@@ -316,7 +316,7 @@
     a.append(pie);
     const acc = el('div', 'com-acciones');
     const boton = (txt, cls, fn) => { const b = el('button', `btn btn-peq ${cls || ''}`, txt); b.type = 'button'; b.addEventListener('click', async () => { b.disabled = true; try { await fn(); } catch (_) { toast('No se ha podido guardar el cambio. Revisa la conexión.', true); } finally { b.disabled = false; } }); acc.append(b); };
-    const cambia = async (estado, extra = {}) => { await fuente.cambiarEstado(p.id, estado, extra); p.estado = estado; if ('pagado' in extra) p.pagado = extra.pagado; pintaComandas(); };
+    const cambia = async (estado, extra = {}) => { const r = await fuente.cambiarEstado(p.id, estado, extra); p.estado = estado; if (r && 'pagado' in r) p.pagado = !!r.pagado; /* quizá lo cobró otra persona hace un momento */ else if ('pagado' in extra) p.pagado = extra.pagado; pintaComandas(); };
     if (p.estado === 'nuevo') { boton('Empezar a preparar', '', () => cambia('preparando')); boton('Anular', 'btn-peligro', async () => { if (confirm(`¿Anular el pedido #${p.codigo} de la ${mesaTxt(p.mesa).toLowerCase()}? Avisa a la mesa: el cliente no lo ve en su móvil.`)) await cambia('cancelado'); }); }
     if (p.estado === 'preparando') { boton('Servido', '', () => cambia('servido')); boton('Volver a nuevos', 'btn-2', () => cambia('nuevo')); }
     if (p.estado === 'servido') {
@@ -458,14 +458,14 @@
     f.classList.toggle('cambiado', !g || g.nombre !== p.nombre || Number(g.precio) !== Number(p.precio));
     const n = el('div', 'fe-nombre');
     const inN = el('input'); inN.value = p.nombre; inN.maxLength = 80; inN.setAttribute('aria-label', `Nombre de ${p.nombre}`);
-    inN.addEventListener('input', () => { p.nombre = inN.value.trim() || p.nombre; marcaSucio(true); f.classList.add('cambiado'); });
+    inN.addEventListener('input', () => { if (inN.value.trim()) inN.removeAttribute('aria-invalid'); else inN.setAttribute('aria-invalid', 'true'); p.nombre = inN.value.trim() || p.nombre; marcaSucio(true); f.classList.add('cambiado'); });
     const ext = [(p.grupos || []).length ? 'con opciones' : '', p.desc || ''].filter(Boolean).join(' · ');
     n.append(inN); if (ext) n.append(el('small', '', ext));
     const PL = window.MCPlantillas; const als = (p.alergenos || []).filter((a) => PL && PL.NOMBRE_AL[a]);
     if (als.length) { const s = el('span', 'fe-alergs'); s.setAttribute('aria-label', `Alérgenos: ${als.map((a) => PL.NOMBRE_AL[a]).join(', ')}`); als.forEach((a) => { const i = el('img'); i.src = PL.icoAl(a); i.alt = ''; i.title = PL.NOMBRE_AL[a]; i.width = 18; i.height = 18; s.append(i); }); n.append(s); }
     const pr = el('div', 'fe-precio');
     const inP = el('input'); inP.type = 'number'; inP.step = '0.05'; inP.min = '0.05'; inP.max = '500'; inP.inputMode = 'decimal'; inP.value = Number(p.precio).toFixed(2); inP.setAttribute('aria-label', `Precio de ${p.nombre} en euros`);
-    inP.addEventListener('input', () => { const v = Number(inP.value.replace(',', '.')); if (precioVale(v)) { p.precio = MC.redondea(v); marcaSucio(true); f.classList.add('cambiado'); inP.removeAttribute('aria-invalid'); } else inP.setAttribute('aria-invalid', 'true'); });
+    inP.addEventListener('input', () => { const v = Number(inP.value.replace(',', '.')); if (precioVale(v)) { p.precio = MC.redondea(v); marcaSucio(true); f.classList.add('cambiado'); inP.removeAttribute('aria-invalid'); } else { inP.setAttribute('aria-invalid', 'true'); marcaSucio(true); } });
     pr.append(inP, el('span', '', '€'));
     // se guarda al momento; si no se puede, el interruptor vuelve a como estaba (la pantalla no dice «agotado» si la carta no lo sabe)
     const cambiaYa = async (campo, v, cls, txt) => {
@@ -521,6 +521,7 @@
     const nombre = $('#e-nombre').value.trim(), precio = Number($('#e-precio').value.replace(',', '.')), desc = $('#e-desc').value.trim();
     if (!nombre) { $('#m-editar').textContent = 'Escribe el nombre.'; return; }
     if (!precioVale(precio)) { $('#m-editar').textContent = 'El precio tiene que estar entre 0,05 y 500 €.'; return; }
+    { const g = busca(guardada, idEditar); if (g && saltoPrecio(Number(g.precio), precio) && !preguntaPrecios([[nombre, g.precio, precio]])) return; }
     const cambios = { nombre, precio: MC.redondea(precio), desc, alergenos: $$('#e-alerg input:checked').map((i) => i.value), agotado: $('#e-agotado').checked, oculto: !$('#e-visible').checked };
     const antes = [borrador, guardada].map((C) => { const p = busca(C, idEditar); return p && copia(p); });
     [borrador, guardada].forEach((C) => { const p = busca(C, idEditar); if (p) Object.assign(p, copia(cambios)); });
@@ -587,9 +588,32 @@
   for (const k of ['Efectivo', 'Movil']) $(`#aj${k}`).addEventListener('change', () => { borrador.pagos[k.toLowerCase()] = $(`#aj${k}`).checked; marcaSucio(true); });
 
   // ================================================================ guardar / descartar
+  /** Lo que un despiste deja mal y antes se guardaba sin decir nada. Devuelve el aviso, o '' si está todo bien. */
+  function despiste() {
+    const malo = $('#cartaEditor [aria-invalid="true"]');
+    if (malo) { const f = malo.closest('.fila-ed'); $('[data-pestana="carta"]').click(); f.hidden = false; malo.focus(); f.scrollIntoView({ block: 'center' }); const g = busca(guardada, f.dataset.id) || busca(borrador, f.dataset.id); return malo.closest('.fe-precio') ? `Revisa el precio de «${g.nombre}»: entre 0,05 y 500 €.` : `Falta el nombre de «${g.nombre}».`; }
+    if ($('#ajMesas').value === '' || Math.floor(Number($('#ajMesas').value)) !== borrador.mesas) return 'El número de mesas tiene que estar entre 1 y 80.';
+    for (const f of $$('.dia-ed')) {
+      if ($('input[type=checkbox]', f).checked) continue;
+      const dia = borrador.horario[f.dataset.dia].dia.toLowerCase(), t = $$('input[type=time]', f).map((i) => i.value); const tr = [[t[0], t[1]], [t[2], t[3]]];
+      if (tr.some(([a, z]) => !!a !== !!z)) return `Horario del ${dia}: falta una hora de abrir o de cerrar.`;
+      const v = tr.filter(([a]) => a).map(([a, z]) => { const x = MC.aMin(a); let y = MC.aMin(z); if (y <= x) y += 1440; return [x, y, a === z && a !== '00:00']; });
+      if (!v.length) return `Horario del ${dia}: pon las horas o marca «Cerrado».`;
+      if (v.some((x) => x[2])) return `Horario del ${dia}: abre y cierra a la misma hora.`;
+      if (v.length === 2 && v[1][0] < v[0][1]) return `Horario del ${dia}: el segundo turno empieza antes de que acabe el primero.`;
+    }
+    return '';
+  }
+  // un cero de más o de menos: si el precio cambia muchísimo, se pregunta antes de publicar
+  const saltoPrecio = (de, a) => de > 0 && (a >= de * 2.5 || a <= de * 0.4);
+  const preguntaPrecios = (v) => !v.length || confirm(`Cambio de precio muy grande. ¿Está bien?\n\n${v.slice(0, 8).map(([n, de, a]) => `${n}: de ${MC.euros(de)} a ${MC.euros(a)}`).join('\n')}${v.length > 8 ? `\n…y ${v.length - 8} más` : ''}`);
   $('#b-guardar').addEventListener('click', async () => {
     if (!borrador.pagos.efectivo && !borrador.pagos.movil) { toast('Deja al menos una forma de pago activada.', true); return; }
     if (!MC.cartaValida(borrador)) { toast('Hay algún dato que no vale (precio vacío o a cero). Revísalo.', true); return; }
+    const fallo = despiste(); if (fallo) { toast(fallo, true); return; }
+    const saltos = MC.platos(borrador).map((x) => { const g = busca(guardada, x.id); return g && saltoPrecio(Number(g.precio), Number(x.precio)) ? [x.nombre, g.precio, x.precio] : null; }).filter(Boolean);
+    if (!preguntaPrecios(saltos)) return;
+    if (borrador.horario.every((h) => !h.tramos.length) && guardada.horario.some((h) => h.tramos.length) && !confirm('Has marcado los siete días como cerrado: nadie podrá pedir. ¿Es lo que quieres?')) return;
     const antes = guardada; guardada = copia(borrador);
     const b = $('#b-guardar'); b.disabled = true; b.textContent = 'Guardando…';
     const ok = await publica('cambios de la carta y los ajustes');

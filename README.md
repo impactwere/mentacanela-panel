@@ -28,6 +28,8 @@ Web pública: https://impactwere.com/mentacanela/ · Panel: https://impactwere.c
 python pruebas/servidor.py .. 8796        # sirve la carpeta con los dos repositorios, como GitHub Pages
 CHROME="C:/Program Files/Google/Chrome/Application/chrome.exe" node pruebas/panel.mjs http://127.0.0.1:8796   # panel + carta (28)
 CHROME="C:/Program Files/Google/Chrome/Application/chrome.exe" node pruebas/acceso.mjs                         # contraseña + código, caducidad y marcos (14)
+CHROME=<chrome.exe> node pruebas/personal.mjs --semilla 1                                               # despistes del personal: precios, horarios, nombres…
+PGLITE=<carpeta> node pruebas/ataques.mjs 1 3000                                                       # permisos exactos, suplantaciones y pedidos deformes
 PGLITE=<la misma> CHROME=<chrome.exe> node pruebas/simula.mjs --semilla 1 --clientes 6                         # jornada simulada: clientes torpes y dos personas en el panel
 PGLITE=<carpeta con @electric-sql/pglite@0.3> node pruebas/supabase.mjs                                         # SQL en PostgreSQL (60)
 ```
