@@ -1,6 +1,7 @@
 // Caídas y confidencialidad en la versión real (modo «supabase»), con la librería de Supabase de verdad (vendor/supabase.js) y un
 // servidor de mentira que falla de muchas maneras: cortes, errores 500, páginas HTML con código 200, respuestas vacías o colgadas.
 //   python pruebas/servidor.py .. 8796   y   CHROME=<chrome.exe> node pruebas/caidas.mjs [http://127.0.0.1:8796]
+import crypto from 'node:crypto';
 import { espera } from './barrido.mjs';
 import { BASE, NOTA, CLAVE, cuenta, ok, servidor, nav, abre, vista, hasta, panel } from './falso.mjs';
 
@@ -99,6 +100,19 @@ async function clave() {
 }
 // La wifi se cae a mitad de respuesta: esas peticiones no pueden quedarse abiertas para siempre. El navegador solo deja seis a la vez por
 // servidor, y con seis atascadas el panel no volvía a recibir un pedido hasta recargarlo.
+// El canal en directo se abre con el pase que da el código (aal2), no con el provisional de la contraseña (aal1): con ese, Supabase acepta la
+// suscripción pero no manda ni un pedido, y solo se veían al releer, hasta 15 segundos después. Se vio con el proyecto real el 23/12/2026.
+async function enDirecto() {
+  const E = await servidor(); const pases = [];
+  E.srv.on('upgrade', (q, s) => {
+    s.on('error', () => {}); s.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${crypto.createHash('sha1').update(`${q.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')}\r\n\r\n`);
+    let b = Buffer.alloc(0); s.on('data', (d) => { b = Buffer.concat([b, d]);
+      while (b.length > 1) { const n = b[1] & 127, c = n === 126 ? 4 : 2, l = n === 126 ? (b.length < 4 ? Infinity : b.readUInt16BE(2)) : n; if (b.length < c + 4 + l) break; // los mensajes del panel caben en 64 KB
+        const m = b.subarray(c, c + 4), x = Buffer.from(b.subarray(c + 4, c + 4 + l)).map((v, i) => v ^ m[i % 4]).toString(); b = b.subarray(c + 4 + l);
+        const pase = (x.match(/"access_token":"[^".]*\.([^".]*)\./) || [])[1]; if (pase) pases.push(JSON.parse(Buffer.from(pase, 'base64url')).aal); } }); });
+  const p = await panel(E); await hasta(async () => pases.length > 0); await espera(500);
+  ok(pases.at(-1) === 'aal2', 'panel · recién escrito el código, los pedidos llegan en directo (sin esperar a releer ni recargar la página)', JSON.stringify(pases)); await p.browserContext().close(); E.srv.closeAllConnections(); E.srv.close();
+}
 async function aMedias() {
   const E = await servidor(); E.mete(); const p = await panel(E); const n = () => p.$$eval('.comanda', (v) => v.length); await hasta(async () => await n() === 1);
   E.falla = 'atasca'; await espera(20000); E.falla = ''; E.mete(); const t0 = Date.now(), vuelve = await hasta(async () => await n() === 2, 35000);
@@ -110,6 +124,6 @@ async function aMediasCliente() {
   const libre = await hasta(() => p.evaluate(() => !document.querySelector('#pedidoError').hidden && !document.querySelector('#pedidoEnviar').disabled), 25000);
   ok(libre, 'carta · la respuesta del pedido se queda a medias: lo dice y deja volver a enviar (no se queda en «Enviando…»)', await p.$eval('#pedidoEnviar', (b) => b.textContent)); await p.browserContext().close(); E.srv.closeAllConnections(); E.srv.close();
 }
-const TODAS = [carta, sesion, clave, aLaVez, () => panelCaidas(['corte', '500', 'objeto', 'nulo']), () => panelCaidas(['503', 'html', 'vacio']), () => panelCaidas(['cuelga']), confidencial, entradaDoble, aMedias, aMediasCliente]; // SOLO=entradaDoble: una sola
+const TODAS = [carta, sesion, clave, aLaVez, () => panelCaidas(['corte', '500', 'objeto', 'nulo']), () => panelCaidas(['503', 'html', 'vacio']), () => panelCaidas(['cuelga']), confidencial, entradaDoble, enDirecto, aMedias, aMediasCliente]; // SOLO=entradaDoble: una sola
 await Promise.all(TODAS.filter((f) => !process.env.SOLO || f.name === process.env.SOLO).map((f) => f().catch((e) => { cuenta.mal++; console.log(`  ✗ ${e.stack}`); })));
 console.log(`${cuenta.bien} bien, ${cuenta.mal} mal`); nav.process()?.kill(); process.exit(cuenta.mal ? 1 : 0);

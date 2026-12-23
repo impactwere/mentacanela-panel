@@ -64,6 +64,8 @@
         };
         anota = (id, estado, pagado) => vistos.set(id, `${estado}|${!!pagado}`);
         relee = () => leeTodo(true); await leeTodo(false);
+        // El canal se queda con el pase de la contraseña (aal1) aunque luego se escriba el código, y con ese la base de datos no le manda nada.
+        try { await sb.realtime.setAuth(); } catch (_) { /* sin él, quedan las lecturas de cada 15 segundos */ }
         sb.channel('local')
           .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos' }, (p) => { const r = p.new; if (r && r.id) da(r, true); })
           .subscribe((st) => { if (st === 'SUBSCRIBED') leeTodo(true); });

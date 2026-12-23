@@ -4,6 +4,10 @@
 
 La demo está pensada para dos pestañas del mismo origen, navegador y perfil. Los eventos se comparten localmente y se filtran por antigüedad al recuperar el historial. No introducir datos reales. Probar en una sesión separada y borrar el almacenamiento de prueba al terminar. No habilitar pedidos reales hasta validar titular, contratos, roles y restauración de copias.
 
+**Hecho el 23/12/2026** en el proyecto real, que está vacío: paso 1 (menos Turnstile y la doble verificación de la cuenta), paso 2, conexión
+cifrada del paso 9 y copia diaria, con una restauración ensayada. Se probó de punta a punta con cuentas inventadas, ya borradas. Quedan los
+pasos 0, 3 a 8 y 10. Los ajustes se pueden repetir con la herramienta de Supabase: `supabase config push` y `supabase ssl-enforcement update`.
+
 Para el local de verdad:
 
 0. **Dirección propia para el panel y la carta reales** (el dominio del local o un subdominio solo para él), no una carpeta de
@@ -12,8 +16,8 @@ Para el local de verdad:
 1. **Proyecto de Supabase** (región UE) en la cuenta de ImpactWere (ver guía de cuentas del equipo). Authentication → activar
    MFA TOTP; desactivar el alta libre de usuarios («Allow new users to sign up» apagado); contraseña mínima de 12 caracteres y
    «Require current password when changing password» encendido (sin él, quien coja la tablet abierta podría cambiar la contraseña).
-   En plan de pago, también «Prevent use of leaked passwords». En Authentication → Rate Limits, bajar los intentos de entrada
-   (de fábrica, 150 cada 5 minutos por dirección IP) a 30: de sobra para el personal.
+   En plan de pago, también «Prevent use of leaked passwords». En Authentication → Rate Limits, comprobar que los intentos de entrada
+   están en 30 cada 5 minutos por dirección IP: de sobra para el personal.
    La cuenta de Supabase, también con doble verificación. En Database → Settings, activar «Enforce SSL on incoming connections».
    **Contra robots:** en la cuenta de Cloudflare de ImpactWere, crear un widget de Turnstile (gratis) para el dominio del panel. Su clave
    *secreta* va en Supabase → Authentication → Attack Protection; la *de sitio* (pública), en el paso 4. Así nadie puede probar

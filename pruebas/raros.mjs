@@ -66,10 +66,10 @@ try {
     ok(claves.length > 0 && !malos.length, 'un carro guardado roto no estropea la página', JSON.stringify([claves, malos])); await c.close(); }
   for (const que of ['agotado', 'borrado']) { bd.clear(); datos = null; const c = await nuevo(); const p = await abre(c); const [a, b] = await simples(p); await mete(p, a); await mete(p, b);
     datos = await p.evaluate((x, q) => { const C = JSON.parse(JSON.stringify(window.MCWeb.F())); for (const s of C.secciones) { if (q === 'borrado') s.platos = s.platos.filter((y) => y.id !== x); else for (const y of s.platos) if (y.id === x) y.agotado = true; } return C; }, a, que);
-    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await espera(500); await envia(p); await espera(500); const e1 = await est(p);
+    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await espera(500); await envia(p); let e1 = await est(p); for (let i = 0; i < 80 && !e1.conf && !e1.err; i++) { await espera(100); e1 = await est(p); }
     const lin = await p.$$eval('#pedidoLineas li', (v) => v.map((x) => x.textContent.replace(/\s+/g, ' ').trim()));
     await p.evaluate((x) => { const l = window.MCWeb.carro(); const i = l.findIndex((y) => y.id === x); const li = document.querySelectorAll('#pedidoLineas li')[i]; const m = [...li.querySelectorAll('button')].find((y) => /quita|menos|elimina/i.test(`${y.getAttribute('aria-label')} ${y.className}`)); m.click(); }, a); await espera(500);
-    await envia(p); await espera(500); const e2 = await est(p);
+    await envia(p); let e2 = await est(p); for (let i = 0; i < 80 && !e2.conf && !e2.err; i++) { await espera(100); e2 = await est(p); }
     ok(!e1.conf && e1.err && e2.conf && bd.size === 1, `con un producto ${que} en el pedido se le dice, lo quita y puede pedir el resto`, JSON.stringify([e1, lin, e2, bd.size])); datos = null; await c.close(); }
   { bd.clear(); const c = await nuevo(); const p = await abre(c); const [a] = await simples(p); await mete(p, a); tarda = 14000; await envia(p); await espera(12800); const e1 = await est(p); tarda = 0; await envia(p); await espera(500); const e2 = await est(p);
     ok(e1.err && e2.conf && bd.size === 1, 'con una red lentísima avisa y, al volver a darle, no duplica', JSON.stringify([e1, e2, bd.size])); await c.close(); }
