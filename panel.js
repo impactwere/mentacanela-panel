@@ -297,6 +297,7 @@
     }
     $('#sinPedidos').hidden = vivos.length > 0;
   }
+  let ultimoToque = 0;
   function tarjeta(p) {
     const a = el('article', 'comanda'); a.dataset.estado = p.estado; a.dataset.id = p.id;
     if (p.recien) { a.classList.add('recien'); p.recien = false; }
@@ -324,7 +325,8 @@
     if (p.rev.lineas.some((l) => l.alcohol) || p.alcohol) pie.append(el('span', 'pago alcohol', '+18 · alcohol'));
     a.append(pie);
     const acc = el('div', 'com-acciones');
-    const boton = (txt, cls, fn) => { const b = el('button', `btn btn-peq ${cls || ''}`, txt); b.type = 'button'; b.addEventListener('click', async () => { b.disabled = true; try { await fn(); } catch (_) { toast('No se ha podido guardar el cambio. Revisa la conexión.', true); } finally { b.disabled = false; } }); acc.append(b); };
+    // al mover una comanda, otra ocupa su sitio: un segundo toque impaciente no puede caer en ella
+    const boton = (txt, cls, fn) => { const b = el('button', `btn btn-peq ${cls || ''}`, txt); b.type = 'button'; b.addEventListener('click', async () => { if (Date.now() - ultimoToque < 450) { ultimoToque = Date.now(); return; } b.disabled = true; try { await fn(); ultimoToque = Date.now(); } catch (_) { toast('No se ha podido guardar el cambio. Revisa la conexión.', true); } finally { b.disabled = false; } }); acc.append(b); };
     const cambia = async (estado, extra = {}) => { const r = await fuente.cambiarEstado(p.id, estado, estado === p.estado && modo === 'supabase' ? Object.assign({ soloCobro: true }, extra) : extra); /* cobrar no toca el estado: otra persona puede haberlo cambiado */ p.estado = (r && r.estado) || estado; if (r && 'pagado' in r) p.pagado = !!r.pagado; /* quizá lo cobró otra persona hace un momento */ else if ('pagado' in extra) p.pagado = extra.pagado; pintaComandas(); };
     if (p.estado === 'nuevo') { boton('Empezar a preparar', '', () => cambia('preparando')); boton('Anular', 'btn-peligro', async () => { if (confirm(`¿Anular el pedido #${p.codigo} de la ${mesaTxt(p.mesa).toLowerCase()}? Avisa a la mesa: el cliente no lo ve en su móvil.`)) await cambia('cancelado'); }); }
     if (p.estado === 'preparando') { boton('Servido', '', () => cambia('servido')); boton('Volver a nuevos', 'btn-2', () => cambia('nuevo')); }

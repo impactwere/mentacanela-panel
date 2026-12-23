@@ -24,6 +24,15 @@ const guarda = async () => { await toca('#b-guardar'); await espera(250); };
 const plato = (C, id) => { for (const s of C.secciones) for (const x of s.platos) if (x.id === id) return x; return null; };
 await toca('#b-demo'); await espera(400);
 
+console.log('Comandas:');
+for (let k = 0; k < 3; k++) { await toca('#b-probar'); await espera(200); }
+{ const estados = () => p.evaluate(() => [...MCPanel.pedidos.values()].map((x) => x.estado).sort().join());
+  const b = await p.evaluateHandle(() => [...document.querySelectorAll('.comanda .com-acciones button')].find((x) => x.textContent === 'Empezar a preparar')); await b.evaluate((e) => e.scrollIntoView({ block: 'center' })); await espera(150);
+  const r = await b.boundingBox(); for (let k = 0; k < 3; k++) { await p.mouse.click(r.x + r.width / 2, r.y + r.height / 2); await espera(120); } await espera(300);
+  ok(await estados() === 'nuevo,nuevo,preparando', 'tocar tres veces seguidas «Empezar a preparar» solo mueve ese pedido', await estados());
+  await espera(400); const c = await p.evaluateHandle(() => [...document.querySelectorAll('.comanda .com-acciones button')].find((x) => x.textContent === 'Empezar a preparar')); await c.evaluate((e) => e.click()); await espera(200);
+  ok(await estados() === 'nuevo,preparando,preparando', 'y un momento después se puede con el siguiente', await estados()); }
+
 console.log('Precios:');
 await toca('[data-pestana="carta"]'); const id = await p.$eval('.fila-ed', (f) => f.dataset.id); const F = `.fila-ed[data-id="${id}"]`; const p0 = plato(await guardada(), id).precio;
 acepta = false; dialogos.length = 0; await pon(`${F} .fe-precio input`, String(p0 * 10)); await guarda();
