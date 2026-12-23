@@ -6,6 +6,9 @@ La demo está pensada para dos pestañas del mismo origen, navegador y perfil. L
 
 Para el local de verdad:
 
+0. **Dirección propia para el panel y la carta reales** (el dominio del local o un subdominio solo para él), no una carpeta de
+   `impactwere.com`: todo lo que cuelga de un mismo dominio comparte permisos en el navegador, y un fallo en cualquier otra demo
+   podría alcanzar el panel. Con dominio propio se puede además exigir HTTPS y mandar cabeceras de seguridad.
 1. **Proyecto de Supabase** (región UE) en la cuenta de ImpactWere (ver guía de cuentas del equipo). Authentication → activar
    MFA TOTP; desactivar el alta libre de usuarios («Allow new users to sign up» apagado); contraseña mínima de 12 caracteres.
    La cuenta de Supabase, también con doble verificación. En Database → Settings, activar «Enforce SSL on incoming connections».
@@ -43,11 +46,24 @@ Para un móvil nuevo: comprobar por teléfono que es esa persona y borrar su fac
   cierra a los 30 minutos sin tocarlo, salvo que al entrar se marque «Es la pantalla fija de la barra».
 - `registro`: quién entra, quién cambia un pedido (de qué a qué), la carta o los permisos, y cuándo. Desde el panel no se puede
   escribir ni borrar. Se consulta en Supabase: `select * from public.registro order by n desc limit 100;`
+- Una carta estropeada (sin productos, precio imposible, horario roto) no se puede guardar, y las notas llegan sin caracteres tramposos.
 - Caídas (`pruebas/caidas.mjs`): si el servidor falla o contesta cualquier cosa, la carta no da el pedido por enviado; el panel avisa,
   conserva lo que hay en pantalla y se recupera solo. «Salir» y el cierre por inactividad borran la sesión del aparato aunque no haya red.
 - Limpieza cada hora (`limpieza()`, pg_cron): notas de los clientes a las 24 horas, pedidos a los 90 días y registro a los 180.
 - Cada cambio de carta guarda la versión anterior (últimas 60) en `carta_historial`.
 - Pago con el móvil: **rechazado** hasta que haya pasarela real (Redsys con su TPV virtual, como `SERVIDOR_aj7-servidor`).
+
+## Si algo se cae en pleno servicio
+
+| Qué pasa | Qué se ve | Qué hacer |
+|---|---|---|
+| Se va la wifi del local | El panel pone «Sin conexión» y conserva las comandas; al cliente le dice que no se ha enviado | Tomar nota a mano. Al volver, el panel se pone al día solo: no hace falta recargar |
+| Supabase no responde | Lo mismo | Lo mismo; mirar https://status.supabase.com y avisar a ImpactWere |
+| El panel pide entrar otra vez | Un mensaje dice por qué (inactividad, 16 horas, sesión anulada) | Entrar con contraseña y código; los pedidos de las últimas 12 horas siguen ahí |
+| Se rompe la tablet | — | Entrar desde cualquier otro ordenador o tablet con la misma cuenta |
+| Se pierde o la roban | — | Quitar el permiso (`delete from public.admins …`) y cambiar la contraseña |
+| Alguien abusa con la foto de un QR | Pedidos falsos de una mesa | Anularlos, cambiar la clave de esa mesa y reimprimir su QR |
+| La carta queda mal por un cambio | Precios o productos equivocados | La versión anterior está en `carta_historial` (últimas 60) |
 
 ## Pendiente para la versión real
 

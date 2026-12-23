@@ -26,9 +26,9 @@ const como = async (rol, claims, sql, ps = []) => { await db.query("select set_c
 console.log('Permisos exactos (nada de más):');
 const fun = (rol) => db.query(`select p.proname as f from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prolang <> (select oid from pg_language where lanname = 'c') and has_function_privilege('${rol}', p.oid, 'execute') order by 1`).then((r) => r.rows.map((x) => x.f).join());
 ok(await fun('anon') === 'crear_pedido,ver_pedido', 'sin cuenta solo se puede pedir y ver el propio pedido', await fun('anon'));
-ok(await fun('authenticated') === 'crear_pedido,es_admin,registra_entrada,ver_pedido', 'con cuenta, además, solo entrar', await fun('authenticated'));
+ok(await fun('authenticated') === 'carta_correcta,crear_pedido,es_admin,registra_entrada,ver_pedido', 'con cuenta, además, solo entrar', await fun('authenticated'));
 const tab = (rol) => db.query(`select c.relname || ':' || string_agg(p, '+' order by p) as t from pg_class c join pg_namespace n on n.oid = c.relnamespace, unnest(array['select', 'insert', 'update', 'delete', 'truncate']) p where n.nspname = 'public' and c.relkind = 'r' and has_table_privilege('${rol}', c.oid, p) group by c.relname order by 1`).then((r) => r.rows.map((x) => x.t).join());
-ok(await tab('anon') === 'carta:select', 'sin cuenta solo se lee la carta', await tab('anon'));
+ok(await tab('anon') === '' && !(await como('anon', { role: 'anon' }, 'select id, datos, actualizado from public.carta')).error && /denied/.test((await como('anon', { role: 'anon' }, 'select parche from public.carta')).error || ''), 'sin cuenta solo se lee la carta, sin los apuntes del panel', await tab('anon'));
 ok(await tab('authenticated') === 'carta:select+update,carta_historial:select,mesas_claves:select,pedidos:select,registro:select', 'con cuenta: leer y cambiar la carta; en pedidos, solo dos columnas', await tab('authenticated'));
 let r = (await db.query("select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where nspname = 'public' and relkind = 'r' and not relrowsecurity")).rows; ok(!r.length, 'todas las tablas tienen RLS', JSON.stringify(r));
 r = (await db.query("select proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where nspname = 'public' and prosecdef and not coalesce(array_to_string(proconfig, ','), '') like '%search_path%'")).rows; ok(!r.length, 'las funciones con permisos propios fijan su search_path', JSON.stringify(r));
@@ -52,6 +52,16 @@ console.log('Importes, notas y registro:');
   ok(!(await db.query("select 1 as x from public.pedidos where nota like '%PRIVADA%' or lineas::text like '%PRIVADA%'")).rows.length, 'pasadas 24 horas no queda la nota en ningún sitio del pedido');
   const sec = (await db.query("select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and ((c.relkind = 'S' and (has_sequence_privilege('anon', c.oid, 'select') or has_sequence_privilege('anon', c.oid, 'usage'))) or c.relkind in ('v', 'm'))")).rows; ok(!sec.length, 'ni contadores (cuántos pedidos hay) ni vistas abiertas a cualquiera', JSON.stringify(sec));
   for (const t of ['pedidos', 'registro', 'mesas_claves', 'carta_historial']) { const x = await como('authenticated', { role: 'authenticated', email: 'otra@ejemplo.es', aal: 'aal2', amr: totp }, `select count(*)::int as n from public.${t}`); ok(!x.error && x.filas[0].n === 0, `una cuenta ajena no ve nada en ${t}`, JSON.stringify(x)); } }
+
+console.log('Notas tramposas:');
+for (const [t, n, espero] of [['texto del revés', '\u202eodagap ay\u202c', 'odagap ay'], ['invisibles', 'sin\u200b azúcar\ufeff', 'sin  azúcar'], ['acentos apilados', `a${'\u0301'.repeat(200)}b`, 'a\u0301\u0301b'], ['veinte saltos', `a${'\n'.repeat(20)}b`, 'a\n\nb'], ['normal, con emoji y otros idiomas', 'niño 👨‍👩‍👧 مرحبا 茶\nrápido', 'niño 👨‍👩‍👧 مرحبا 茶\nrápido']]) {
+  await db.exec('delete from public.pedidos'); const x = await como('anon', { role: 'anon' }, "select public.crear_pedido('4', 'efectivo', $1, $2::jsonb, p_clave => $3) as r", [n, JSON.stringify([{ id: 'red-velvet', cant: 1, nota: n.slice(0, 140) }]), K['4']]);
+  const g = (await db.query('select nota, lineas from public.pedidos')).rows[0]; ok(!x.error && g.nota === espero, t, JSON.stringify([x.error, g?.nota])); }
+console.log('Una carta estropeada no se guarda:');
+{ const D = (await db.query('select datos from public.carta')).rows[0].datos; const con = (f) => { const x = JSON.parse(JSON.stringify(D)); f(x); return x; };
+  for (const [t, x] of Object.entries({ 'vacía': {}, 'sin productos': con((d) => { d.secciones = []; }), 'precio 0': con((d) => { d.secciones[0].platos[0].precio = 0; }), 'precio en texto': con((d) => { d.secciones[0].platos[0].precio = '3'; }), 'precio 9999': con((d) => { d.secciones[0].platos[0].precio = 9999; }), 'horario roto': con((d) => { d.horario[5].tramos = [null]; }), 'hora 25:99': con((d) => { d.horario[5].tramos = [['25:99', '26:00']]; }), 'sin mesas': con((d) => { d.mesas = 0; }), 'de 2 MB': con((d) => { d.x = 'x'.repeat(2e6); }) })) {
+    const y = await como('authenticated', jefa, 'update public.carta set datos = $1::jsonb where id = 1', [JSON.stringify(x)]); ok(/carta_correcta/.test(y.error || ''), t, y.error || 'guardada'); }
+  const y = await como('authenticated', jefa, 'update public.carta set datos = $1::jsonb where id = 1 returning id', [JSON.stringify(D)]); ok(y.filas?.length === 1, 'y la buena sí', y.error); }
 
 console.log(`Pedidos deformes (${N}):`);
 const F = (await db.query('select datos from public.carta')).rows[0].datos; const ids = MC.platos(F).map((p) => p.id); const grupos = Object.keys(F.grupos);

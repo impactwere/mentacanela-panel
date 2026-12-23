@@ -20,8 +20,9 @@
     const nb = cfg.nube || {};
     const cabNube = { apikey: nb.clave, Authorization: `Bearer ${nb.clave}`, 'Content-Type': 'application/json' };
     // manda un evento al registro compartido (ordenador de la demo o Supabase)
+    // en la nube, la base de datos contesta con un número: cualquier otra cosa (la página de una wifi…) no es un «recibido»
     const sube = (ev) => modo === 'nube'
-      ? pide(`${nb.url}/rest/v1/rpc/demo_emitir`, { method: 'POST', headers: cabNube, body: JSON.stringify({ p_ev: ev }) })
+      ? pide(`${nb.url}/rest/v1/rpc/demo_emitir`, { method: 'POST', headers: cabNube, body: JSON.stringify({ p_ev: ev }) }).then(async (r) => ({ ok: r.ok && typeof await r.json().catch(() => null) === 'number' }))
       : pide(cfg.api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev) });
     const canal = String(cfg.canal || 'mentacanela-demo').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60);
     const LOG = `mc-log-${canal}`, CARTA = `mc-carta-${canal}`;

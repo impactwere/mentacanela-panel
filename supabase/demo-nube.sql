@@ -13,6 +13,7 @@ create table if not exists public.demo_eventos (
 create index if not exists demo_eventos_creado on public.demo_eventos (creado);
 alter table public.demo_eventos enable row level security;
 revoke all on public.demo_eventos from anon, authenticated;
+revoke all on all sequences in schema public from public, anon, authenticated;
 grant select on public.demo_eventos to anon, authenticated;
 drop policy if exists demo_leer on public.demo_eventos;
 create policy demo_leer on public.demo_eventos for select to anon, authenticated using (creado > now() - interval '12 hours');
@@ -28,14 +29,21 @@ begin
   if jsonb_typeof(p_ev) <> 'object' or t is null or t not in ('pedido', 'estado', 'carta') then
     raise exception 'Evento no válido';
   end if;
-  if octet_length(p_ev::text) > (case when t = 'carta' then 200000 else 30000 end) then
+  if octet_length(p_ev::text) > (case when t = 'carta' then 100000 when t = 'pedido' then 30000 else 1000 end) then
     raise exception 'Evento demasiado grande';
   end if;
-  -- freno: como mucho 240 eventos por minuto entre todos, y 20 000 vivos
-  if (select count(*) from public.demo_eventos where creado > now() - interval '1 minute') >= 240
-     or (select count(*) from public.demo_eventos) >= 20000 then
+  perform pg_advisory_xact_lock(7202); -- de uno en uno: si no, muchos envíos en el mismo instante se saltan el freno
+  -- freno: como mucho 120 eventos por minuto entre todos, y 10 cambios de carta (pesan más y los descarga todo el que mira)
+  if (select count(*) from public.demo_eventos where creado > now() - interval '1 minute') >= 120
+     or (t = 'carta' and (select count(*) from public.demo_eventos where creado > now() - interval '1 minute' and ev ->> 't' = 'carta') >= 10) then
     raise exception 'Demasiados envíos: espera un minuto';
   end if;
+  -- si alguien la llena, se quita lo más viejo en vez de dejar la demo bloqueada hasta el día siguiente
+  if (select count(*) from public.demo_eventos) >= 3000 then
+    delete from public.demo_eventos where n <= (select n from public.demo_eventos order by n desc offset 2500 limit 1);
+  end if;
+  -- de la carta solo sirve la última: las de antes se borran cuando ya las ha podido leer todo el mundo
+  if t = 'carta' then delete from public.demo_eventos where ev ->> 't' = 'carta' and creado < now() - interval '10 minutes'; end if;
   -- la hora la pone el servidor si la del móvil está a más de 10 minutos
   ts := case when jsonb_typeof(p_ev -> 'ts') = 'number' then (p_ev ->> 'ts')::numeric end;
   if ts is null or abs(ts - ahora_ms) > 600000 then p_ev := p_ev || jsonb_build_object('ts', ahora_ms); end if;

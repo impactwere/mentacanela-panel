@@ -254,3 +254,5 @@ textarea:focus { border-color: var(--menta); outline: none; box-shadow: 0 0 0 3p
 .tabla-legal th { background: var(--fondo); }
 .tabla-legal tr:last-child td { border-bottom: 0; }
 .no-hay { min-height: 100svh; display: grid; align-content: center; justify-items: center; text-align: center; }
+/* lo que escribe el cliente no se sale de su comanda ni cambia el sentido de lo de al lado */
+.com-nota, .com-nota-l, .com-ex { overflow: hidden; overflow-wrap: anywhere; unicode-bidi: isolate; }

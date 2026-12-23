@@ -101,7 +101,7 @@
   function validaPedido(F, ped, t = ahora()) {
     const lineas = []; const errores = [];
     if (!ped || !Array.isArray(ped.lineas) || !ped.lineas.length) return { ok: false, errores: ['El pedido está vacío'] };
-    if (ped.lineas.length > 40) return { ok: false, errores: ['Demasiadas líneas en un pedido'] };
+    if (ped.lineas.length > 40) return { ok: false, errores: ['Son demasiados productos distintos para un solo pedido (máximo 40): envía una parte y luego el resto'] };
     for (const l of ped.lineas) { const r = validaLinea(F, l, t); if (r.ok) lineas.push(r.linea); else errores.push(r.error); }
     const mesas = Number(F.mesas) || 0;
     const mesa = ped.mesa === 'barra' ? 'barra' : Math.floor(Number(ped.mesa));
@@ -126,7 +126,9 @@
         if (!s || typeof s.id !== 'string' || typeof s.nombre !== 'string' || !Array.isArray(s.platos)) return false;
         for (const p of s.platos) { n++; if (!p || typeof p.id !== 'string' || typeof p.nombre !== 'string' || !(Number(p.precio) > 0) || Number(p.precio) > 500) return false; }
       }
-      return n > 0 && n <= 400 && Array.isArray(F.horario) && F.horario.length === 7;
+      const g = F.grupos === undefined ? {} : F.grupos;
+      return n > 0 && n <= 400 && horarioValido(F.horario) && F.mesas >= 1 && F.mesas <= 80 && !!F.pagos && typeof F.pagos === 'object'
+        && !!g && typeof g === 'object' && Object.values(g).every((x) => x && Array.isArray(x.items) && x.items.every((i) => i && typeof i.id === 'string' && typeof i.nombre === 'string'));
     } catch (_) { return false; }
   }
   /** Aplica a la carta base (ficha.json) los cambios guardados desde el panel. Lo que no se reconoce se ignora.

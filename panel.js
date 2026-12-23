@@ -57,7 +57,10 @@
             // si se pierde el permiso (cuenta retirada, sesión cerrada desde otro sitio), la base de datos no da error: da cero pedidos. Hay que decirlo
             if (!data.length) { const { data: si, error: e2 } = await sb.rpc('es_admin'); if (e2 || typeof si !== 'boolean') throw e2 || new Error('respuesta no válida'); if (!si) { sinPermiso(); return; } }
             caido = false; if (ultimoCambio < t0) (data || []).slice().sort((a, b) => Date.parse(a.creado) - Date.parse(b.creado)).forEach((r) => da(r, tarde)); // si acabo de cambiar algo, esta lectura es vieja
-          } catch (_) { caido = true; if (!tarde) toast('No se han podido leer los pedidos. Revisa la conexión.', true); } finally { if (leyendo === t0) leyendo = 0; }
+          } catch (e) {
+            // sin sesión (anulada o caducada) la base de datos responde «permiso denegado»: no es la conexión, hay que volver a entrar
+            if (e && e.code === '42501') { sinPermiso(); return; }
+            caido = true; if (!tarde) toast('No se han podido leer los pedidos. Revisa la conexión.', true); } finally { if (leyendo === t0) leyendo = 0; }
         };
         anota = (id, estado, pagado) => vistos.set(id, `${estado}|${!!pagado}`);
         await leeTodo(false);
@@ -96,7 +99,7 @@
     // La sesión caduca: a los 30 minutos sin tocar nada (salvo en la pantalla fija de la barra) y siempre a las 16 horas del
     // código. La base de datos aplica las 16 horas por su cuenta (es_admin); aquí se avisa en vez de dejar el panel mudo.
     const HORAS = 16, PARADA = 30 * 60e3;
-    const caduca = async (motivo) => { sucio = false; sessionStorage.setItem('mc-panel-motivo', motivo); await cierra(); location.reload(); };
+    let cerrando = false; const caduca = async (motivo) => { if (cerrando) return; cerrando = true; sucio = false; sessionStorage.setItem('mc-panel-motivo', motivo); await cierra(); location.reload(); };
     const CADUCADO = 'Han pasado 16 horas: entra otra vez con tu código.';
     const horaCodigo = (nivel) => Math.max(0, ...(nivel.currentAuthenticationMethods || []).filter((m) => m && m.method === 'totp').map((m) => Number(m.timestamp) * 1000 || 0));
     function vigila(desde) {

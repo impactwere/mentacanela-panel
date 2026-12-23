@@ -5,8 +5,6 @@
 -- el panel exige contraseña + código de 6 cifras (aal2); la clave «anon» de la web solo puede crear pedidos, ver el
 -- suyo con su token y leer la carta.
 
-create extension if not exists pgcrypto;
-
 -- ------------------------------------------------------------------ quién gestiona
 create table if not exists public.admins (email text primary key check (email = lower(email)));
 alter table public.admins enable row level security;
@@ -72,9 +70,30 @@ create policy carta_escribir on public.carta for all to authenticated using (pub
 drop policy if exists historial_leer on public.carta_historial;
 create policy historial_leer on public.carta_historial for select to authenticated using (public.es_admin());
 revoke all on public.carta, public.carta_historial from anon, authenticated;
-grant select on public.carta to anon, authenticated;
+grant select (id, datos, actualizado) on public.carta to anon; -- sin el «parche»: es cosa del panel
+grant select on public.carta to authenticated;
 grant update on public.carta to authenticated;   -- la fila la crea carta-inicial.sql
 grant select on public.carta_historial to authenticated;
+
+-- Una carta estropeada (sin productos, precio imposible, horario roto) no se guarda: dejaría a todo el local sin poder pedir.
+create or replace function public.carta_correcta(d jsonb) returns boolean
+language plpgsql immutable set search_path = public as $$
+declare p jsonb; t jsonb; n int := 0;
+begin
+  if octet_length(d::text) > 1000000 or jsonb_typeof(d -> 'secciones') is distinct from 'array' or jsonb_typeof(d -> 'horario') is distinct from 'array'
+     or jsonb_array_length(d -> 'horario') <> 7 or jsonb_typeof(d -> 'pagos') is distinct from 'object' or coalesce((d ->> 'mesas')::int, 0) not between 1 and 80 then return false; end if;
+  for t in select x from jsonb_array_elements(d -> 'horario') h, jsonb_array_elements(h -> 'tramos') x loop
+    if jsonb_typeof(t) <> 'array' or jsonb_array_length(t) <> 2 or t ->> 0 !~ '^([01]\d|2[0-3]):[0-5]\d$' or t ->> 1 !~ '^([01]\d|2[0-3]):[0-5]\d$' then return false; end if;
+  end loop;
+  for p in select x from jsonb_array_elements(d -> 'secciones') s, jsonb_array_elements(s -> 'platos') x loop
+    n := n + 1;
+    if coalesce(p ->> 'id', '') = '' or coalesce(p ->> 'nombre', '') = '' or jsonb_typeof(p -> 'precio') is distinct from 'number' or (p ->> 'precio')::numeric not between 0.01 and 500 then return false; end if;
+  end loop;
+  return n between 1 and 400;
+exception when others then return false; -- lo que no se puede ni leer, tampoco vale
+end $$;
+alter table public.carta drop constraint if exists carta_correcta_c;
+alter table public.carta add constraint carta_correcta_c check (public.carta_correcta(datos)) not valid;
 
 create or replace function public.carta_guarda_historial() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -146,6 +165,13 @@ drop policy if exists mesas_claves_leer on public.mesas_claves;
 create policy mesas_claves_leer on public.mesas_claves for select to authenticated using (public.es_admin());
 insert into public.mesas_claves (mesa) select g::text from generate_series(1, 80) g union all select 'barra' on conflict (mesa) do nothing;
 
+-- Notas sin caracteres de control ni los que dan la vuelta al texto (con ellos se puede hacer que en la comanda se lea otra cosa),
+-- y sin montones de acentos apilados que se salen encima de otras comandas. Los emojis y otros alfabetos se quedan.
+create or replace function public.nota_limpia(t text) returns text language sql immutable as $$
+  select btrim(regexp_replace(regexp_replace(regexp_replace(coalesce(t, ''), '[\u0001-\u0009\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]', ' ', 'g'),
+    '([\u0300-\u036f\u0483-\u0489\u20d0-\u20ff]{2})[\u0300-\u036f\u0483-\u0489\u20d0-\u20ff]+', '\1', 'g'), '\n{3,}', E'\n\n', 'g'));
+$$;
+
 -- ¿Está abierto? Mismo cálculo que MC.estado (nucleo.js), con los tramos que cruzan la medianoche.
 create or replace function public.local_abierto(d jsonb, en timestamptz default now()) returns boolean
 language plpgsql stable set search_path = public as $$
@@ -208,6 +234,7 @@ begin
     if cant not between 1 and 20 then raise exception 'Cantidad no válida'; end if;
     nota := coalesce(l ->> 'nota', '');
     if char_length(nota) > 140 then raise exception 'Nota demasiado larga'; end if;
+    nota := public.nota_limpia(nota);
     select s, p into sec, pl from jsonb_array_elements(d -> 'secciones') s, jsonb_array_elements(s -> 'platos') p where p ->> 'id' = l ->> 'id' limit 1;
     if pl is null then raise exception 'Un producto de tu pedido ya no está en la carta: quítalo y vuelve a enviarlo'; end if;
     if coalesce((pl ->> 'oculto')::boolean, false) or coalesce((pl ->> 'agotado')::boolean, false) then raise exception '% no está disponible ahora', pl ->> 'nombre'; end if;
@@ -223,7 +250,7 @@ begin
        where exists (select 1 from jsonb_array_elements(g -> 'items') y where y ->> 'id' = x);
       if g ->> 'tipo' = 'uno' then vmin := case when coalesce((g ->> 'obligatorio')::boolean, false) then 1 else 0 end; vmax := 1;
       else vmin := coalesce((g ->> 'min')::int, 0); vmax := coalesce((g ->> 'max')::int, jsonb_array_length(g -> 'items')); end if;
-      if cardinality(elegidos) < vmin or cardinality(elegidos) > vmax then raise exception '%: elige % (%)', pl ->> 'nombre', lower(g ->> 'nombre'), vmin; end if;
+      if cardinality(elegidos) < vmin or cardinality(elegidos) > vmax then raise exception '%: % (%)', pl ->> 'nombre', case when g ->> 'nombre' ilike 'elige%' then lower(g ->> 'nombre') else 'elige ' || lower(g ->> 'nombre') end, vmin; end if;
       if cardinality(elegidos) > 0 then
         sel := sel || jsonb_build_object(gid, to_jsonb(elegidos));
         for it in select y from jsonb_array_elements(g -> 'items') y where y ->> 'id' = any (elegidos) loop
@@ -246,7 +273,7 @@ begin
   end if;
   for i in 1..5 loop cod := cod || substr(alfabeto, 1 + floor(random() * length(alfabeto))::int, 1); end loop;
   insert into public.pedidos (id, codigo, mesa, pago, nota, lineas, total, alcohol)
-       values (coalesce(p_id, gen_random_uuid()), cod, p_mesa, p_pago, coalesce(p_nota, ''), lineas, round(total, 2), hay_alcohol) on conflict (id) do nothing returning * into nuevo;
+       values (coalesce(p_id, gen_random_uuid()), cod, p_mesa, p_pago, public.nota_limpia(p_nota), lineas, round(total, 2), hay_alcohol) on conflict (id) do nothing returning * into nuevo;
   if nuevo.id is null then -- dos envíos a la vez del mismo
     select * into nuevo from public.pedidos where id = p_id;
     return jsonb_build_object('id', nuevo.id, 'codigo', nuevo.codigo, 'token', nuevo.token, 'total', nuevo.total, 'repetido', true);
@@ -262,6 +289,8 @@ $$;
 
 revoke all on function public.crear_pedido(text, text, text, jsonb, uuid, numeric, text), public.ver_pedido(uuid, uuid), public.mesa_valida(text, jsonb), public.local_abierto(jsonb, timestamptz) from public, anon, authenticated;
 revoke all on all sequences in schema public from public, anon, authenticated; -- los contadores solo los usan los disparadores
+revoke all on function public.carta_correcta(jsonb), public.nota_limpia(text) from public, anon, authenticated;
+grant execute on function public.carta_correcta(jsonb) to authenticated; -- la usa la comprobación al guardar la carta
 revoke all on function public.carta_guarda_historial(), public.registra_pedido(), public.registra_admins() from public, anon, authenticated;
 grant execute on function public.crear_pedido(text, text, text, jsonb, uuid, numeric, text), public.ver_pedido(uuid, uuid) to anon, authenticated;
 
