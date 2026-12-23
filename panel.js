@@ -35,7 +35,7 @@
     return { escuchar: (cb) => { en.escuchar(cb); }, cambiarEstado: (id, e, x) => en.cambiarEstado(id, e, x),
       cargarParche: () => en.cargarCarta(), publicarParche: (p) => en.publicarCarta(p), probar: (p) => en.enviarPedido(p), sinRed: () => en.sinRed() };
   }
-  function fuenteSupabase(sb) {
+  function fuenteSupabase(sb, sinPermiso) {
     let caido = false, ultimoCambio = 0, anota = () => {};
     const mesaDe = (m) => (m === 'barra' ? 'barra' : Number(m));
     const pedido = (r) => ({ t: 'pedido', id: r.id, codigo: r.codigo, mesa: mesaDe(r.mesa), pago: r.pago, nota: r.nota || '', total: Number(r.total), lineas: r.lineas || [], alcohol: !!r.alcohol, pagoDemo: false, ts: Date.parse(r.creado), estado: r.estado, pagado: !!r.pagado });
@@ -43,18 +43,21 @@
       async escuchar(cb) {
         // Se lee todo al entrar, cada vez que el tiempo real se (re)conecta y cada 15 segundos: así no se pierde un pedido que
         // entró mientras la tablet no tenía red (el tiempo real no repite lo que se perdió).
-        const vistos = new Map(); let leyendo = false;
+        const vistos = new Map(); let leyendo = 0;
         const da = (r, tarde) => {
           const h = `${r.estado}|${!!r.pagado}`; const antes = vistos.get(r.id); if (antes === h) return; vistos.set(r.id, h);
           cb(antes === undefined ? Object.assign(pedido(r), { tarde }) : { t: 'estado', id: r.id, estado: r.estado, pagado: !!r.pagado });
         };
         const leeTodo = async (tarde) => {
-          if (leyendo) return; leyendo = true; const t0 = Date.now();
+          if (leyendo) { if (Date.now() - leyendo < 20000) return; caido = true; } // una lectura colgada (wifi mala) no para las siguientes
+          const t0 = Date.now(); leyendo = t0;
           try {
             const { data, error } = await sb.from('pedidos').select('*').gte('creado', new Date(Date.now() - 12 * 3600e3).toISOString()).order('creado', { ascending: false }); // primero los últimos: Supabase da como mucho 1.000 filas
             if (error) throw error;
+            // si se pierde el permiso (cuenta retirada, sesión cerrada desde otro sitio), la base de datos no da error: da cero pedidos. Hay que decirlo
+            if (!(data || []).length) { const { data: si, error: e2 } = await sb.rpc('es_admin'); if (e2) throw e2; if (si !== true) { sinPermiso(); return; } }
             caido = false; if (ultimoCambio < t0) (data || []).slice().sort((a, b) => Date.parse(a.creado) - Date.parse(b.creado)).forEach((r) => da(r, tarde)); // si acabo de cambiar algo, esta lectura es vieja
-          } catch (_) { caido = true; if (!tarde) toast('No se han podido leer los pedidos. Revisa la conexión.', true); } finally { leyendo = false; }
+          } catch (_) { caido = true; if (!tarde) toast('No se han podido leer los pedidos. Revisa la conexión.', true); } finally { if (leyendo === t0) leyendo = 0; }
         };
         anota = (id, estado, pagado) => vistos.set(id, `${estado}|${!!pagado}`);
         await leeTodo(false);
@@ -120,7 +123,7 @@
       const { data: nivel } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
       vigila((nivel && horaCodigo(nivel)) || Date.now());
       if (sessionStorage.getItem('mc-panel-anotada') !== '1') { const { error: e3 } = await sb.rpc('registra_entrada'); if (!e3) sessionStorage.setItem('mc-panel-anotada', '1'); }
-      dentro(fuenteSupabase(sb));
+      dentro(fuenteSupabase(sb, () => caduca('La sesión se ha cerrado o tu cuenta ya no tiene permiso. Entra otra vez para seguir recibiendo pedidos.')));
     }
     $('#f-entrar').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -441,6 +444,8 @@
   function marcaSucio(si) {
     sucio = si; $('#barraGuardar').hidden = !si;
   }
+  // con el cursor en un precio, la rueda del ratón lo cambiaba sin querer al bajar por la lista: se suelta el campo y la página baja
+  document.addEventListener('wheel', (e) => { const a = document.activeElement; if (a && a.type === 'number' && a === e.target) a.blur(); }, { passive: true, capture: true });
   window.addEventListener('beforeunload', (e) => { if (sucio) { e.preventDefault(); e.returnValue = ''; } });
 
   const precioVale = (v) => v >= 0.05 && v <= 500; // por debajo se redondea a 0 y la carta entera dejaba de valer

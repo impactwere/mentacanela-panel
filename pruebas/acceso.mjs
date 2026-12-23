@@ -19,7 +19,7 @@ ok(!/\*/.test(csp.join()) && urls.length > 0 && urls.every((u) => csp.includes(u
 
 const falso = `(() => {
   const S = JSON.parse(sessionStorage.getItem('falso') || '{}'); const guarda = () => sessionStorage.setItem('falso', JSON.stringify(S));
-  const ll = window.__ll = []; const consulta = { select() { return this; }, gte() { return this; }, eq() { return this; }, order: async () => ({ data: [] }), update() { return this; }, maybeSingle: async () => ({ data: null }) };
+  window.__S = S; const ll = window.__ll = []; const consulta = { select() { return this; }, gte() { return this; }, eq() { return this; }, order: async () => (window.__cuelga-- > 0 ? new Promise(() => {}) : (window.__leidas = (window.__leidas || 0) + 1, { data: [] })), update() { return this; }, maybeSingle: async () => ({ data: null }) };
   window.supabase = { createClient: () => ({
     auth: {
       getSession: async () => ({ data: { session: S.dentro ? {} : null } }),
@@ -78,6 +78,10 @@ try {
   ok(await visible(p) === 'codigo', 'con un código malo no entra');
   for (const h of [30, -30]) { p = await abre(); await p.evaluate((x) => sessionStorage.setItem('desfase', String(x * 3600e3)), h); await entra(p); await espera(500);
     ok(await visible(p) === 'entrar' && /mal la fecha o la hora/.test(await p.$eval('#m-entrar', (e) => e.textContent)), `con el reloj del aparato ${h > 0 ? 'adelantado' : 'atrasado'}, lo dice`, await p.$eval('#m-entrar', (e) => e.textContent)); }
+  p = await abre(); await entra(p, true); await p.evaluate(() => { window.__cuelga = 1; }); await espera(400); const l0 = await p.evaluate(() => window.__leidas); await espera(400); const l1 = await p.evaluate(() => window.__leidas);
+  await salta(p, 0.01); ok(l0 === l1 && await p.evaluate(() => window.__leidas) > l1, 'una lectura colgada no deja el panel sin pedidos para siempre', JSON.stringify([l0, l1, await p.evaluate(() => window.__leidas)]));
+  await p.evaluate(() => { window.__S.aal = 'aal1'; }); await espera(900);
+  ok(await visible(p) === 'entrar' && /ya no tiene permiso/.test(await p.$eval('#m-entrar', (e) => e.textContent)), 'si pierde el permiso a mitad de servicio, lo dice en vez de quedarse sin pedidos', await visible(p));
   // marco ajeno: la misma web dentro de otra página (otro origen: una página en blanco)
   const m = await (await nav.createBrowserContext()).newPage();
   await m.setContent(`<iframe src="${PANEL}" sandbox="allow-scripts allow-same-origin" width="800" height="600"></iframe>`); await espera(1500);

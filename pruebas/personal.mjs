@@ -32,6 +32,9 @@ acepta = true; await pon(`${F} .fe-precio input`, (p0 + 0.1).toFixed(2)); dialog
 ok(!dialogos.length && Math.abs(plato(await publicada(), id).precio - p0 - 0.1) < 0.001, 'una subida normal se guarda sin preguntar', JSON.stringify(dialogos));
 await pon(`${F} .fe-precio input`, ''); await guarda(); ok(/precio/i.test(await toast()), 'un precio vacío: avisa y no dice «Guardado»', await toast()); await pon(`${F} .fe-precio input`, (p0 + 0.1).toFixed(2)); await guarda();
 
+{ const s = `${F} .fe-precio input`, antes = await p.$eval(s, (e) => e.value); await p.$eval(s, (e) => e.scrollIntoView({ block: 'center' })); await p.focus(s); await p.hover(s); for (const d of [300, 300, -200]) { await p.mouse.wheel({ deltaY: d }); await espera(150); }
+  ok(await p.$eval(s, (e) => e.value) === antes, 'la rueda del ratón encima de un precio no lo cambia', await p.$eval(s, (e) => e.value)); }
+
 console.log('Nombres:');
 await pon(`${F} .fe-nombre input`, '   '); await guarda(); ok(/nombre/i.test(await toast()) && plato(await publicada(), id).nombre.trim(), 'un nombre vacío: avisa', await toast());
 await pon(`${F} .fe-nombre input`, 'Café de la casa'); await guarda();
