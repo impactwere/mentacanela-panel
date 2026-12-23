@@ -146,6 +146,8 @@
         const j = await r.json().catch(() => ({}));
         // P0001: lo ha rechazado la base de datos con un motivo que se le puede decir al cliente (agotado, cerrado, precios…)
         if (!r.ok) throw Object.assign(new Error(j.message || 'No se ha podido enviar el pedido'), { motivo: j.code === 'P0001' });
+        // un «200» sin pedido dentro (la página de una wifi, un servidor a medio caer) no es un pedido: sin código no se confirma nada
+        if (!j || !j.id || !/^[A-Z0-9]{5}$/.test(j.codigo || '') || !(Number(j.total) > 0)) throw new Error('Respuesta no válida');
         return { id: j.id, codigo: j.codigo, token: j.token, total: Number(j.total), repetido: j.repetido === true };
       }
       // id y código pueden venir del intento anterior: si la respuesta se perdió pero el pedido llegó, el reintento no lo duplica

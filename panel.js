@@ -53,9 +53,9 @@
           const t0 = Date.now(); leyendo = t0;
           try {
             const { data, error } = await sb.from('pedidos').select('*').gte('creado', new Date(Date.now() - 12 * 3600e3).toISOString()).order('creado', { ascending: false }); // primero los últimos: Supabase da como mucho 1.000 filas
-            if (error) throw error;
+            if (error || !Array.isArray(data)) throw error || new Error('respuesta no válida');
             // si se pierde el permiso (cuenta retirada, sesión cerrada desde otro sitio), la base de datos no da error: da cero pedidos. Hay que decirlo
-            if (!(data || []).length) { const { data: si, error: e2 } = await sb.rpc('es_admin'); if (e2) throw e2; if (si !== true) { sinPermiso(); return; } }
+            if (!data.length) { const { data: si, error: e2 } = await sb.rpc('es_admin'); if (e2 || typeof si !== 'boolean') throw e2 || new Error('respuesta no válida'); if (!si) { sinPermiso(); return; } }
             caido = false; if (ultimoCambio < t0) (data || []).slice().sort((a, b) => Date.parse(a.creado) - Date.parse(b.creado)).forEach((r) => da(r, tarde)); // si acabo de cambiar algo, esta lectura es vieja
           } catch (_) { caido = true; if (!tarde) toast('No se han podido leer los pedidos. Revisa la conexión.', true); } finally { if (leyendo === t0) leyendo = 0; }
         };
@@ -67,10 +67,10 @@
         setInterval(() => leeTodo(true), 15000);
         window.addEventListener('online', () => leeTodo(true));
       },
-      async cambiarEstado(id, estado, extra = {}) { const c = {}; if (!extra.soloCobro) c.estado = estado; if ('pagado' in extra) c.pagado = !!extra.pagado; ultimoCambio = Date.now(); const { data, error } = await sb.from('pedidos').update(c).eq('id', id).select('id, estado, pagado'); ultimoCambio = Date.now(); if (error) throw error; if (!data || !data.length) throw new Error('sin permiso'); anota(id, data[0].estado, data[0].pagado); return data[0]; }, // sin filas: la sesión ha caducado o ya no tiene permiso
+      async cambiarEstado(id, estado, extra = {}) { const c = {}; if (!extra.soloCobro) c.estado = estado; if ('pagado' in extra) c.pagado = !!extra.pagado; ultimoCambio = Date.now(); const { data, error } = await sb.from('pedidos').update(c).eq('id', id).select('id, estado, pagado'); ultimoCambio = Date.now(); if (error) throw error; if (!Array.isArray(data) || !data.length || !data[0].estado) throw new Error('sin permiso'); anota(id, data[0].estado, data[0].pagado); return data[0]; }, // sin filas: la sesión ha caducado o ya no tiene permiso
       async cargarParche() { const { data, error } = await sb.from('carta').select('parche').eq('id', 1).maybeSingle(); if (error) throw error; return data ? data.parche : null; },
       // Solo escribe si la carta sigue siendo la que se leyó (versión «leida»): si otra persona se ha adelantado, no toca nada y se reintenta.
-      async publicarParche(parche, leida) { parche.ver = Math.max(Date.now(), (Number(leida) || 0) + 1); const datos = MC.aplicaParche(F0, parche); const q = sb.from('carta').update({ parche, datos, actualizado: new Date().toISOString() }).eq('id', 1); const { data, error } = await (leida ? q.eq('parche->>ver', String(leida)) : q.is('parche->>ver', null)).select('id'); if (error) throw error; return data && data.length ? { ok: true, todos: true } : { conflicto: true }; },
+      async publicarParche(parche, leida) { parche.ver = Math.max(Date.now(), (Number(leida) || 0) + 1); const datos = MC.aplicaParche(F0, parche); const q = sb.from('carta').update({ parche, datos, actualizado: new Date().toISOString() }).eq('id', 1); const { data, error } = await (leida ? q.eq('parche->>ver', String(leida)) : q.is('parche->>ver', null)).select('id'); if (error || !Array.isArray(data)) throw error || new Error('respuesta no válida'); return data.length ? { ok: true, todos: true } : { conflicto: true }; },
       async claves() { const { data, error } = await sb.from('mesas_claves').select('mesa, clave'); if (error) throw error; return Object.fromEntries((data || []).map((x) => [x.mesa, x.clave])); },
       probar: null,
       sinRed: () => caido,
@@ -83,7 +83,12 @@
   let salirFn = () => { sessionStorage.removeItem('mc-panel-demo'); location.reload(); };
   function entrarSupabase() {
     if (!window.supabase) { ver('config'); return; }
-    const sb = window.supabase.createClient(cfg.supabase.url, cfg.supabase.clave, { auth: { storage: window.sessionStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+    // Cada petición, 12 segundos como mucho: con la wifi colgada, un botón no puede quedarse esperando para siempre.
+    // no-store: los pedidos no se quedan en la caché del navegador.
+    const pide = (u, o = {}) => { const c = new AbortController(), t = setTimeout(() => c.abort(), 12000); if (o.signal) o.signal.addEventListener('abort', () => c.abort()); return fetch(u, Object.assign({}, o, { cache: 'no-store', signal: c.signal })).finally(() => clearTimeout(t)); };
+    const sb = window.supabase.createClient(cfg.supabase.url, cfg.supabase.clave, { auth: { storage: window.sessionStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }, global: { fetch: pide } });
+    // Sin red, signOut no borra la sesión del aparato y al recargar se volvía a entrar: se borra siempre, conteste o no el servidor.
+    const cierra = async () => { $('#v-app').hidden = true; await Promise.race([sb.auth.signOut().catch(() => {}), new Promise((ok) => setTimeout(ok, 3000))]); for (const k of Object.keys(sessionStorage)) if (k.startsWith('sb-')) sessionStorage.removeItem(k); };
     const msg = (id, t) => { $(`#${id}`).textContent = t || ''; };
     const ocupado = (form, si, txt) => { const b = $('button[type=submit]', form); if (si) { b.dataset.txt = b.textContent; b.textContent = txt; } else if (b.dataset.txt) b.textContent = b.dataset.txt; b.disabled = si; };
     $$('[data-ver]').forEach((b) => b.addEventListener('click', () => { const i = $(`#${b.dataset.ver}`); const v = i.type === 'password'; i.type = v ? 'text' : 'password'; b.textContent = v ? 'Ocultar' : 'Ver'; b.setAttribute('aria-pressed', String(v)); }));
@@ -91,7 +96,7 @@
     // La sesión caduca: a los 30 minutos sin tocar nada (salvo en la pantalla fija de la barra) y siempre a las 16 horas del
     // código. La base de datos aplica las 16 horas por su cuenta (es_admin); aquí se avisa en vez de dejar el panel mudo.
     const HORAS = 16, PARADA = 30 * 60e3;
-    const caduca = async (motivo) => { sucio = false; sessionStorage.setItem('mc-panel-motivo', motivo); await sb.auth.signOut().catch(() => {}); location.reload(); };
+    const caduca = async (motivo) => { sucio = false; sessionStorage.setItem('mc-panel-motivo', motivo); await cierra(); location.reload(); };
     const CADUCADO = 'Han pasado 16 horas: entra otra vez con tu código.';
     const horaCodigo = (nivel) => Math.max(0, ...(nivel.currentAuthenticationMethods || []).filter((m) => m && m.method === 'totp').map((m) => Number(m.timestamp) * 1000 || 0));
     function vigila(desde) {
@@ -104,13 +109,17 @@
       setInterval(mira, 20000);
     }
     const motivo = sessionStorage.getItem('mc-panel-motivo'); if (motivo) { sessionStorage.removeItem('mc-panel-motivo'); msg('m-entrar', motivo); }
-    async function siguiente() {
+    // Si el servidor no contesta al abrir el panel, no es falta de permiso: se dice y se reintenta solo, sin cerrar la sesión.
+    let reintento = 0, yaDentro = false;
+    const sinServidor = () => { ver('entrar'); msg('m-entrar', 'No hay conexión con el servidor. Se vuelve a intentar solo cada pocos segundos.'); clearTimeout(reintento); reintento = setTimeout(siguiente, 5000); };
+    async function siguiente() { clearTimeout(reintento); try { await pasoSiguiente(); } catch (_) { sinServidor(); } }
+    async function pasoSiguiente() {
       const { data: { session } } = await sb.auth.getSession();
       if (!session) { ver('entrar'); return; }
       const { data: nivel, error } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
       if (error) { ver('entrar'); return; }
       if (nivel.currentLevel === 'aal2') { if (Date.now() - horaCodigo(nivel) > HORAS * 3600e3) { await caduca(CADUCADO); return; } await conPermiso(); return; }
-      const { data: f } = await sb.auth.mfa.listFactors();
+      const { data: f, error: e1 } = await sb.auth.mfa.listFactors(); if (e1 && !(e1.status >= 400 && e1.status < 500 && e1.status !== 429)) { sinServidor(); return; }
       const hecho = (f?.totp || []).find((x) => x.status === 'verified');
       if (hecho) { factorId = hecho.id; $('#c-codigo').value = ''; msg('m-codigo', ''); ver('codigo'); return; }
       for (const x of (f?.all || [])) if (x.status !== 'verified') await sb.auth.mfa.unenroll({ factorId: x.id });
@@ -119,8 +128,10 @@
       factorId = alta.id; $('#a-qr').src = alta.totp.qr_code; $('#a-secreto').textContent = alta.totp.secret; ver('alta');
     }
     async function conPermiso() {
-      const { data: ok, error } = await sb.rpc('es_admin');
-      if (error || ok !== true) { await sb.auth.signOut().catch(() => {}); ver('nopermiso'); return; }
+      const { data: ok, error, status } = await sb.rpc('es_admin');
+      if (status !== 401 && status !== 403 && (error || typeof ok !== 'boolean')) { sinServidor(); return; }
+      if (ok !== true) { await cierra(); ver('nopermiso'); return; }
+      if (yaDentro) return; yaDentro = true; msg('m-entrar', '');
       const { data: nivel } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
       vigila((nivel && horaCodigo(nivel)) || Date.now());
       if (sessionStorage.getItem('mc-panel-anotada') !== '1') { const { error: e3 } = await sb.rpc('registra_entrada'); if (!e3) sessionStorage.setItem('mc-panel-anotada', '1'); }
@@ -130,7 +141,7 @@
       e.preventDefault();
       const email = $('#e-correo').value.trim().toLowerCase(), password = $('#e-clave').value;
       if (!email || !password) { msg('m-entrar', 'Escribe tu correo y tu contraseña.'); return; }
-      ocupado(e.target, true, 'Entrando…'); msg('m-entrar', '');
+      clearTimeout(reintento); ocupado(e.target, true, 'Entrando…'); msg('m-entrar', '');
       try {
         const { error } = await sb.auth.signInWithPassword({ email, password });
         if (error) { msg('m-entrar', /rate|many/i.test(error.message) ? 'Demasiados intentos. Espera unos minutos.' : 'Correo o contraseña incorrectos.'); return; }
@@ -156,7 +167,7 @@
     $('#f-alta').addEventListener('submit', (e) => { e.preventDefault(); verifica('#a-codigo', 'm-alta', e.target); });
     $('#f-codigo').addEventListener('submit', (e) => { e.preventDefault(); verifica('#c-codigo', 'm-codigo', e.target); });
     for (const id of ['#a-codigo', '#c-codigo']) $(id).addEventListener('input', (e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 6); e.target.value = v; if (v.length === 6) e.target.form.requestSubmit(); });
-    salirFn = async () => { await sb.auth.signOut().catch(() => {}); location.reload(); };
+    salirFn = async () => { await cierra(); location.reload(); };
     siguiente();
   }
   $$('[data-salir]').forEach((b) => b.addEventListener('click', () => { if (sucio && !confirm('Tienes cambios sin guardar. ¿Salir igualmente?')) return; sucio = false; salirFn(); }));
@@ -193,7 +204,8 @@
     await fuente.escuchar(llega);
     setTimeout(() => { arrancado = true; }, 1500);
     pintaComandas();
-    setInterval(() => { pintaComandas(true); compruebaConexion(); }, 30000);
+    // una pantalla que no se cierra nunca no puede ir acumulando pedidos (y notas) de días: se quitan los de más de 12 horas
+    setInterval(() => { const corte = Date.now() - 12 * 3600e3; let quita = false; for (const p of pedidos.values()) if (p.ts < corte) { pedidos.delete(p.id); quita = true; } pintaComandas(!quita); compruebaConexion(); }, 30000);
     setInterval(() => { if ([...pedidos.values()].some((p) => p.estado === 'nuevo' && Date.now() - p.ts > 60000)) suena('recuerda'); }, 45000);
     setInterval(compruebaConexion, 5000);
     setInterval(() => traeCarta().catch(() => {}), 15000);

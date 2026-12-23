@@ -8,7 +8,7 @@ Para el local de verdad:
 
 1. **Proyecto de Supabase** (región UE) en la cuenta de ImpactWere (ver guía de cuentas del equipo). Authentication → activar
    MFA TOTP; desactivar el alta libre de usuarios («Allow new users to sign up» apagado); contraseña mínima de 12 caracteres.
-   La cuenta de Supabase, también con doble verificación.
+   La cuenta de Supabase, también con doble verificación. En Database → Settings, activar «Enforce SSL on incoming connections».
 2. SQL Editor: pegar y ejecutar `supabase/instalar.sql`, luego `supabase/carta-inicial.sql`.
 3. **Una cuenta por persona** (nunca compartida). Crear la cuenta del encargado en Authentication → Users (invitar por correo) y darle permiso:
    `insert into public.admins (email) values ('correo@del-local.es');`
@@ -43,6 +43,8 @@ Para un móvil nuevo: comprobar por teléfono que es esa persona y borrar su fac
   cierra a los 30 minutos sin tocarlo, salvo que al entrar se marque «Es la pantalla fija de la barra».
 - `registro`: quién entra, quién cambia un pedido (de qué a qué), la carta o los permisos, y cuándo. Desde el panel no se puede
   escribir ni borrar. Se consulta en Supabase: `select * from public.registro order by n desc limit 100;`
+- Caídas (`pruebas/caidas.mjs`): si el servidor falla o contesta cualquier cosa, la carta no da el pedido por enviado; el panel avisa,
+  conserva lo que hay en pantalla y se recupera solo. «Salir» y el cierre por inactividad borran la sesión del aparato aunque no haya red.
 - Limpieza cada hora (`limpieza()`, pg_cron): notas de los clientes a las 24 horas, pedidos a los 90 días y registro a los 180.
 - Cada cambio de carta guarda la versión anterior (últimas 60) en `carta_historial`.
 - Pago con el móvil: **rechazado** hasta que haya pasarela real (Redsys con su TPV virtual, como `SERVIDOR_aj7-servidor`).
