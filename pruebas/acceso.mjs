@@ -1,0 +1,85 @@
+// Acceso real al panel (modo «supabase») en un navegador, con un Supabase de mentira: contraseña + código, permiso, cierre
+// por inactividad, pantalla fija, tope de 16 horas y marcos ajenos. Nada sale a internet.
+//   python pruebas/servidor.py .. 8796   y   CHROME=<chrome.exe> node pruebas/acceso.mjs [http://127.0.0.1:8796]
+import { requiere, espera } from './barrido.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const BASE = (process.argv[2] || 'http://127.0.0.1:8796').replace(/\/$/, ''); const PANEL = `${BASE}/WEB_mentacanela-panel/`;
+let bien = 0, mal = 0;
+const ok = (c, t, x = '') => { if (c) { bien++; console.log(`  ✓ ${t}`); } else { mal++; console.log(`  ✗ ${t} ${x}`); } };
+
+// la CSP solo deja hablar con el proyecto de conexion.js
+const html = fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8'), con = fs.readFileSync(path.join(RAIZ, 'conexion.js'), 'utf8');
+const urls = [...new Set([...con.matchAll(/https:\/\/[a-z0-9]+\.supabase\.co/g)].map((m) => m[0]))];
+const csp = html.match(/connect-src ([^;]*)/)[1].split(' ').filter((x) => /supabase/.test(x));
+ok(!/\*/.test(csp.join()) && urls.length > 0 && urls.every((u) => csp.includes(u) && csp.includes(u.replace('https', 'wss'))) && csp.length === urls.length * 2, 'la CSP solo permite el Supabase de conexion.js', csp.join(' '));
+
+const falso = `(() => {
+  const S = JSON.parse(sessionStorage.getItem('falso') || '{}'); const guarda = () => sessionStorage.setItem('falso', JSON.stringify(S));
+  const ll = window.__ll = []; const consulta = { select() { return this; }, gte() { return this; }, eq() { return this; }, order: async () => ({ data: [] }), maybeSingle: async () => ({ data: null }) };
+  window.supabase = { createClient: () => ({
+    auth: {
+      getSession: async () => ({ data: { session: S.dentro ? {} : null } }),
+      signInWithPassword: async ({ password }) => { if (password !== 'buena') return { error: { message: 'invalid' } }; S.dentro = true; S.aal = 'aal1'; guarda(); return {}; },
+      signOut: async () => { sessionStorage.removeItem('falso'); return {}; },
+      mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: S.aal, currentAuthenticationMethods: S.t ? [{ method: 'totp', timestamp: S.t }, { method: 'password', timestamp: S.t }] : [] } }),
+        listFactors: async () => ({ data: { totp: [{ id: 'f', status: 'verified' }], all: [{ id: 'f', status: 'verified' }] } }),
+        challengeAndVerify: async ({ code }) => { if (code !== '123456') return { error: { message: 'mal' } }; S.aal = 'aal2'; S.t = Math.floor(Date.now() / 1000); guarda(); return {}; } } },
+    rpc: async (f) => { ll.push(f); return { data: f === 'es_admin' ? S.aal === 'aal2' : null }; },
+    from: () => consulta, channel: () => ({ on() { return this; }, subscribe() {} }),
+  }) };
+})();`;
+const nav = await requiere('puppeteer-core').launch({ executablePath: process.env.CHROME, headless: true, args: ['--no-sandbox', '--lang=es-ES'] });
+const visible = (p) => p.evaluate(() => ['config', 'demo', 'entrar', 'alta', 'codigo', 'nopermiso', 'app'].filter((v) => !document.querySelector(`#v-${v}`).hidden).join());
+async function abre() {
+  const c = await nav.createBrowserContext(); const p = await c.newPage(); p.errores = [];
+  await p.setRequestInterception(true);
+  p.on('request', (r) => {
+    const u = r.url(); const js = (body) => r.respond({ status: 200, contentType: 'text/javascript', body });
+    if (/\/conexion\.js/.test(u)) return js("window.MC_CONEXION={modo:'supabase',canal:'x',supabase:{url:'https://falso.supabase.co',clave:'x'}};");
+    if (/vendor\/supabase\.js/.test(u)) return js(falso);
+    if (!u.startsWith(BASE) && !/^(data|blob):/.test(u)) return r.abort();
+    r.continue();
+  });
+  p.on('pageerror', (e) => p.errores.push(String(e.message || e)));
+  await p.evaluateOnNewDocument(() => { // reloj que se puede adelantar, y los temporizadores van 100 veces más rápido
+    const real = Date.now.bind(Date); Date.now = () => real() + Number(sessionStorage.getItem('salto') || 0);
+    const si = window.setInterval.bind(window); window.setInterval = (f, ms, ...a) => si(f, ms / 100, ...a);
+  });
+  await p.goto(PANEL, { waitUntil: 'load' }); await espera(300); return p;
+}
+async function entra(p, fija) {
+  await p.type('#e-correo', 'encargado@ejemplo.es'); await p.type('#e-clave', 'buena'); if (fija) await p.click('#e-fija');
+  await p.click('#f-entrar button[type=submit]'); await espera(300); const v = await visible(p);
+  await p.type('#c-codigo', '123456'); await espera(500); return v;
+}
+const salta = async (p, horas) => { await p.evaluate((h) => sessionStorage.setItem('salto', String(h * 3600e3)), horas); await espera(1200); };
+try {
+  let p = await abre();
+  ok(await visible(p) === 'entrar', 'pide correo y contraseña, no hay demo');
+  await p.type('#e-correo', 'encargado@ejemplo.es'); await p.type('#e-clave', 'mala'); await p.click('#f-entrar button[type=submit]'); await espera(300);
+  ok(await visible(p) === 'entrar' && /incorrectos/.test(await p.$eval('#m-entrar', (e) => e.textContent)), 'contraseña mala: no pasa y no dice cuál de las dos falla');
+  await p.$eval('#e-correo', (e) => { e.value = ''; }); await p.$eval('#e-clave', (e) => { e.value = ''; });
+  ok(await entra(p) === 'codigo', 'con la contraseña sola no entra: pide el código');
+  ok(await visible(p) === 'app', 'con contraseña y código entra');
+  ok(await p.evaluate(() => window.__ll.filter((x) => x === 'registra_entrada').length) === 1, 'apunta la entrada una vez');
+  await p.reload(); await espera(400);
+  ok(await visible(p) === 'app' && !(await p.evaluate(() => window.__ll.includes('registra_entrada'))), 'al recargar sigue dentro y no la apunta otra vez');
+  await salta(p, 0.4); ok(await visible(p) === 'app', 'a los 24 minutos sin tocar sigue dentro');
+  await salta(p, 0.6); ok(await visible(p) === 'entrar' && /30 minutos/.test(await p.$eval('#m-entrar', (e) => e.textContent)), 'a los 30 minutos sin tocar se cierra y lo explica');
+  ok(!p.errores.length, 'sin errores de JavaScript', p.errores.join(' | '));
+  p = await abre(); await entra(p, true);
+  await salta(p, 3); ok(await visible(p) === 'app', 'la pantalla fija de la barra no se cierra por estar parada');
+  await salta(p, 17); ok(await visible(p) === 'entrar' && /16 horas/.test(await p.$eval('#m-entrar', (e) => e.textContent)), 'pero a las 16 horas pide entrar otra vez');
+  p = await abre(); await p.type('#e-correo', 'a@ejemplo.es'); await p.type('#e-clave', 'buena'); await p.click('#f-entrar button[type=submit]'); await espera(300); await p.type('#c-codigo', '000000'); await espera(300);
+  ok(await visible(p) === 'codigo', 'con un código malo no entra');
+  // marco ajeno: la misma web dentro de otra página (otro origen: una página en blanco)
+  const m = await (await nav.createBrowserContext()).newPage();
+  await m.setContent(`<iframe src="${PANEL}" sandbox="allow-scripts allow-same-origin" width="800" height="600"></iframe>`); await espera(1500);
+  const f = m.frames().find((x) => x !== m.mainFrame()); ok(f && await f.evaluate(() => document.documentElement.style.display) === 'none', 'dentro de una web ajena no se enseña');
+} catch (e) { ok(false, 'la prueba termina', e.stack); }
+console.log(`\n${bien} bien, ${mal} mal`);
+nav.process()?.kill(); process.exit(mal ? 1 : 0);

@@ -1,6 +1,6 @@
 // Prueba supabase/instalar.sql en un PostgreSQL de verdad (PGlite, en memoria), con «anon», «authenticated» y auth.jwt()
 // imitados como en Supabase. Comprueba permisos (RLS y columnas), el cálculo de precios del servidor (y que coincide con
-// el del navegador, nucleo.js), mesas, formas de pago, avisos y frenos a abusos.
+// el del navegador, nucleo.js), mesas, formas de pago, sesión, registro, limpieza y frenos a abusos.
 //   npm install @electric-sql/pglite@0.3 en una carpeta aparte y:  PGLITE=<esa carpeta> node pruebas/supabase.mjs
 import path from 'node:path';
 import fs from 'node:fs';
@@ -25,7 +25,9 @@ await db.exec(`
   create schema auth;
   create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
   grant usage on schema auth to anon, authenticated; grant execute on function auth.jwt() to anon, authenticated;
-  grant usage on schema public to anon, authenticated;`);
+  grant usage on schema public to anon, authenticated;
+  alter default privileges in schema public grant all on tables to anon, authenticated;      -- Supabase da estos permisos por defecto:
+  alter default privileges in schema public grant execute on functions to anon, authenticated; -- instalar.sql tiene que quitarlos`);
 const instalar = fs.readFileSync(path.join(RAIZ, 'supabase/instalar.sql'), 'utf8');
 await db.exec(instalar);
 await db.exec(instalar); // se puede ejecutar dos veces
@@ -39,8 +41,9 @@ async function como(rol, claims, sql, params = []) {
   await db.exec(`set role ${rol}`);
   try { return { filas: (await db.query(sql, params)).rows }; } catch (e) { return { error: e.message }; } finally { await db.exec('reset role'); }
 }
+const totp = (horas) => [{ method: 'password', timestamp: Math.floor(Date.now() / 1000 - horas * 3600) }, { method: 'totp', timestamp: Math.floor(Date.now() / 1000 - horas * 3600) }];
 const anon = (sql, p) => como('anon', { role: 'anon' }, sql, p);
-const admin = (sql, p) => como('authenticated', { role: 'authenticated', email: 'encargado@ejemplo.es', aal: 'aal2' }, sql, p);
+const admin = (sql, p) => como('authenticated', { role: 'authenticated', email: 'encargado@ejemplo.es', aal: 'aal2', amr: totp(1) }, sql, p);
 const pide = (mesa, pago, lineas, nota = '') => anon('select public.crear_pedido($1, $2, $3, $4::jsonb) as r', [mesa, pago, nota, JSON.stringify(lineas)]);
 const cafeLeche = (MC.grupo(F, 'tipo-cafe').items.find((i) => /leche/.test(i.id)) || MC.grupo(F, 'tipo-cafe').items[0]).id;
 
@@ -67,7 +70,7 @@ r = await anon("update public.carta set datos = '{}'::jsonb"); ok(r.error && /pe
 r = await anon('select datos from public.carta'); ok(!r.error && r.filas.length === 1, 'anon sí puede leer la carta');
 r = await anon('select public.ver_pedido($1, $2) as v', [p1.id, p1.token]); ok(r.filas?.[0]?.v?.estado === 'nuevo', 'el cliente ve el estado de su pedido con su token');
 r = await anon('select public.ver_pedido($1, gen_random_uuid()) as v', [p1.id]); ok(r.filas?.[0]?.v === null, 'con otro token no ve nada');
-r = await como('authenticated', { role: 'authenticated', email: 'otro@ejemplo.es', aal: 'aal2' }, 'select count(*)::int as n from public.pedidos'); ok(!r.error && r.filas[0].n === 0, 'otra cuenta (sin permiso) no ve pedidos');
+r = await como('authenticated', { role: 'authenticated', email: 'otro@ejemplo.es', aal: 'aal2', amr: totp(1) }, 'select count(*)::int as n from public.pedidos'); ok(!r.error && r.filas[0].n === 0, 'otra cuenta (sin permiso) no ve pedidos');
 r = await como('authenticated', { role: 'authenticated', email: 'encargado@ejemplo.es', aal: 'aal1' }, 'select public.es_admin() as a'); ok(r.filas?.[0]?.a === false, 'el encargado sin el código de 6 cifras (aal1) no es admin');
 r = await admin('select public.es_admin() as a, (select count(*)::int from public.pedidos) as n'); ok(r.filas?.[0]?.a === true && r.filas[0].n === 2, 'el encargado con aal2 ve los pedidos');
 r = await admin("update public.pedidos set estado = 'preparando', pagado = true where id = $1", [p1.id]); ok(!r.error, 'el panel cambia estado y cobrado');
@@ -75,12 +78,31 @@ r = await admin('update public.pedidos set total = 1 where id = $1', [p1.id]); o
 r = await admin("update public.pedidos set lineas = '[]' where id = $1", [p1.id]); ok(r.error && /permission denied/.test(r.error), 'ni las líneas');
 r = await anon('select public.ver_pedido($1, $2) as v', [p1.id, p1.token]); ok(r.filas?.[0]?.v?.estado === 'preparando' && r.filas[0].v.pagado === true, 'el cliente ve «preparando» y cobrado');
 
-console.log('Avisos:');
-r = await anon("select public.crear_aviso('4', 'cuenta') as r"); ok(!r.error && r.filas[0].r.ok, 'mesa 4 pide la cuenta');
-r = await anon("select public.crear_aviso('4', 'cuenta') as r"); ok(r.filas?.[0]?.r?.repetido === true, 'repetido en 2 minutos: no se duplica');
-r = await anon("select public.crear_aviso('77', 'camarero') as r"); ok(r.error, 'mesa que no existe: rechazado');
-r = await anon('select * from public.avisos'); ok(r.error, 'anon no puede leer avisos');
-r = await admin("update public.avisos set atendido = true where mesa = '4' returning id"); ok(!r.error && r.filas.length === 1, 'el panel marca el aviso como atendido');
+console.log('Sesión, registro y limpieza:');
+const quien = (email, aal, amr) => como('authenticated', { role: 'authenticated', email, aal, amr }, 'select public.es_admin() as a');
+r = await quien('encargado@ejemplo.es', 'aal2', totp(15)); ok(r.filas?.[0]?.a === true, 'el código de hace 15 horas aún vale');
+r = await quien('encargado@ejemplo.es', 'aal2', totp(17)); ok(r.filas?.[0]?.a === false, 'el de hace 17 horas ya no: hay que volver a escribirlo');
+r = await quien('encargado@ejemplo.es', 'aal2', undefined); ok(r.filas?.[0]?.a === false, 'sin la hora del código no entra');
+r = await quien('encargado@ejemplo.es', 'aal2', [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) }]); ok(r.filas?.[0]?.a === false, 'solo con contraseña no entra');
+r = await admin('select public.registra_entrada()'); ok(!r.error, 'queda apuntado quién entra');
+r = await como('authenticated', { role: 'authenticated', email: 'otro@ejemplo.es', aal: 'aal2', amr: totp(1) }, 'select public.registra_entrada()'); ok(r.error, 'otra cuenta no puede apuntarse');
+r = await admin('select que, quien, detalle from public.registro order by n'); const reg = r.filas || [];
+ok(reg.some((x) => x.que === 'entra' && x.quien === 'encargado@ejemplo.es') && reg.some((x) => x.que === 'cambia un pedido' && x.detalle.a === 'preparando' && x.detalle.cobrado === true) && reg.some((x) => x.que === 'da permiso'), 'el registro dice quién, qué y cuándo');
+r = await admin("insert into public.registro (que) values ('falso')"); ok(r.error && /permission denied/.test(r.error), 'nadie escribe en el registro a mano');
+r = await admin('delete from public.registro'); ok(r.error && /permission denied/.test(r.error), 'ni lo borra');
+r = await admin("insert into public.admins (email) values ('intruso@ejemplo.es')"); ok(r.error && /permission denied/.test(r.error), 'desde el panel nadie se da permisos');
+for (const t of ['registro', 'admins', 'carta_historial', 'pedidos']) { r = await anon(`select * from public.${t}`); ok(r.error && /permission denied/.test(r.error), `anon no puede leer ${t}`); }
+for (const f of ['limpieza()', 'es_admin()', 'registra_entrada()']) { r = await anon(`select public.${f}`); ok(r.error && /permission denied/.test(r.error), `anon no puede llamar a ${f}`); }
+r = await admin('select public.limpieza()'); ok(r.error && /permission denied/.test(r.error), 'ni el panel puede lanzar la limpieza');
+await db.exec("insert into public.pedidos (codigo, mesa, pago, nota, lineas, total, creado) values ('VIEJO', '1', 'efectivo', 'soy alérgico', '[{\"id\":\"a\",\"nota\":\"sin nuez\",\"cant\":2},{\"id\":\"b\",\"nota\":\"\"}]', 5, now() - interval '25 hours'), ('HOYES', '1', 'efectivo', 'con hielo', '[]', 5, now() - interval '2 hours'), ('ANTIG', '1', 'efectivo', '', '[]', 5, now() - interval '91 days'); insert into public.registro (que, cuando) values ('antiguo', now() - interval '181 days')");
+await db.exec('select public.limpieza()');
+const tras = Object.fromEntries((await db.query("select codigo, nota, lineas from public.pedidos where codigo in ('VIEJO', 'HOYES', 'ANTIG')")).rows.map((x) => [x.codigo, x]));
+ok(tras.VIEJO.nota === '' && tras.VIEJO.lineas.length === 2 && tras.VIEJO.lineas[0].nota === '' && tras.VIEJO.lineas[0].cant === 2, 'a las 24 horas se borran las notas y queda el pedido');
+ok(tras.HOYES.nota === 'con hielo', 'las notas de hoy siguen'); ok(!tras.ANTIG, 'los pedidos de más de 90 días se borran');
+ok((await db.query("select 1 from public.registro where que = 'antiguo'")).rows.length === 0, 'y el registro de más de 180');
+await db.exec("delete from public.admins where email = 'encargado@ejemplo.es'");
+r = await admin('select count(*)::int as n from public.pedidos'); ok(r.filas?.[0]?.n === 0, 'al quitar a alguien de la lista pierde el acceso en el acto, con la sesión abierta');
+await db.exec("insert into public.admins (email) values ('encargado@ejemplo.es')");
 
 console.log('Carta:');
 const d = (await admin('select datos from public.carta')).filas[0].datos;

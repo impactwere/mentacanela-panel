@@ -30,6 +30,7 @@ button, input, select { font: inherit; color: inherit; }
 .sub { color: var(--tinta-2); margin: 0 0 18px; }
 .nota { font-size: 14px; color: var(--tinta-2); margin: 16px 0 0; }
 label { display: block; font-weight: 600; font-size: 15px; margin: 14px 0 6px; }
+.fija { display: flex; gap: 10px; align-items: center; min-height: 44px; font-weight: 400; } .fija input { width: 20px; height: 20px; flex: none; margin: 0; }
 input, select { width: 100%; background: #fff; border: 1.5px solid #D3C5B3; border-radius: 10px; padding: 10px 12px; min-height: 44px; }
 input:focus, select:focus { border-color: var(--menta); outline: none; box-shadow: 0 0 0 3px rgba(23, 119, 63, .2); }
 .clave { position: relative; }

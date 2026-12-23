@@ -2,8 +2,8 @@
 -- Después: carta-inicial.sql (la genera `python construir.py --panel` en la web) y dar de alta a quien gestiona:
 --   insert into public.admins (email) values ('correo@del-local.es');
 -- Reglas que aplica (Memoria general): el servidor recalcula precios y total (P21); el cliente nunca escribe en las tablas;
--- el panel exige contraseña + código de 6 cifras (aal2); la clave «anon» de la web solo puede crear pedidos y avisos con
--- estas funciones y leer la carta.
+-- el panel exige contraseña + código de 6 cifras (aal2); la clave «anon» de la web solo puede crear pedidos, ver el
+-- suyo con su token y leer la carta.
 
 create extension if not exists pgcrypto;
 
@@ -12,13 +12,48 @@ create table if not exists public.admins (email text primary key check (email = 
 alter table public.admins enable row level security;
 revoke all on public.admins from anon, authenticated;
 
+-- Tres condiciones: código de 6 cifras (aal2), escrito hace menos de 16 horas (aunque la sesión se renueve sola) y correo en la lista.
+-- Quitar un correo de admins corta el acceso en el acto, aunque tenga la sesión abierta.
 create or replace function public.es_admin() returns boolean
 language sql stable security definer set search_path = public as $$
   select coalesce(auth.jwt() ->> 'aal', '') = 'aal2'
+     and exists (select 1 from jsonb_array_elements(case when jsonb_typeof(auth.jwt() -> 'amr') = 'array' then auth.jwt() -> 'amr' else '[]'::jsonb end) m
+                  where m ->> 'method' = 'totp' and (m ->> 'timestamp')::numeric > extract(epoch from now()) - 16 * 3600)
      and exists (select 1 from public.admins a where a.email = lower(coalesce(auth.jwt() ->> 'email', '')));
 $$;
-revoke all on function public.es_admin() from public;
+revoke all on function public.es_admin() from public, anon;
 grant execute on function public.es_admin() to authenticated;
+
+-- ------------------------------------------------------------------ registro: quién entra y qué cambia (se borra a los 180 días)
+-- Nadie lo escribe a mano ni lo borra desde el panel: lo escriben los disparadores de abajo y registra_entrada().
+create table if not exists public.registro (
+  n bigserial primary key, cuando timestamptz not null default now(), quien text not null default '', que text not null, detalle jsonb not null default '{}'::jsonb
+);
+alter table public.registro enable row level security;
+revoke all on public.registro from anon, authenticated;
+grant select on public.registro to authenticated;
+drop policy if exists registro_leer on public.registro;
+create policy registro_leer on public.registro for select to authenticated using (public.es_admin());
+
+create or replace function public.registra_entrada() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.es_admin() then raise exception 'Sin permiso'; end if;
+  insert into public.registro (quien, que) values (lower(auth.jwt() ->> 'email'), 'entra');
+end $$;
+revoke all on function public.registra_entrada() from public, anon;
+grant execute on function public.registra_entrada() to authenticated;
+
+create or replace function public.registra_admins() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.registro (quien, que, detalle) values (coalesce(auth.jwt() ->> 'email', 'administración'),
+    case tg_op when 'INSERT' then 'da permiso' when 'DELETE' then 'quita permiso' else 'cambia permiso' end,
+    jsonb_build_object('correo', case when tg_op = 'DELETE' then old.email else new.email end));
+  return null;
+end $$;
+drop trigger if exists admins_registro_t on public.admins;
+create trigger admins_registro_t after insert or update or delete on public.admins for each row execute function public.registra_admins();
 
 -- ------------------------------------------------------------------ carta (una fila: el parche del panel y la carta completa)
 create table if not exists public.carta (
@@ -45,13 +80,14 @@ create or replace function public.carta_guarda_historial() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   insert into public.carta_historial (parche, quien) values (old.parche, auth.jwt() ->> 'email');
+  insert into public.registro (quien, que) values (coalesce(auth.jwt() ->> 'email', 'administración'), 'cambia la carta');
   delete from public.carta_historial where n not in (select n from public.carta_historial order by n desc limit 60);
   return new;
 end $$;
 drop trigger if exists carta_historial_t on public.carta;
 create trigger carta_historial_t after update on public.carta for each row execute function public.carta_guarda_historial();
 
--- ------------------------------------------------------------------ pedidos y avisos
+-- ------------------------------------------------------------------ pedidos
 create table if not exists public.pedidos (
   id uuid primary key default gen_random_uuid(),
   codigo text not null,
@@ -67,27 +103,28 @@ create table if not exists public.pedidos (
   creado timestamptz not null default now()
 );
 create index if not exists pedidos_creado on public.pedidos (creado desc);
-create table if not exists public.avisos (
-  id uuid primary key default gen_random_uuid(),
-  mesa text not null,
-  tipo text not null check (tipo in ('camarero', 'cuenta')),
-  atendido boolean not null default false,
-  creado timestamptz not null default now()
-);
+-- los avisos de mesa se quitaron de la web: lo que no se usa no se deja abierto
+drop function if exists public.crear_aviso(text, text);
+drop table if exists public.avisos;
 alter table public.pedidos enable row level security;
-alter table public.avisos enable row level security;
 drop policy if exists pedidos_panel on public.pedidos;
 create policy pedidos_panel on public.pedidos for select to authenticated using (public.es_admin());
 drop policy if exists pedidos_panel_cambia on public.pedidos;
 create policy pedidos_panel_cambia on public.pedidos for update to authenticated using (public.es_admin()) with check (public.es_admin());
-drop policy if exists avisos_panel on public.avisos;
-create policy avisos_panel on public.avisos for select to authenticated using (public.es_admin());
-drop policy if exists avisos_panel_cambia on public.avisos;
-create policy avisos_panel_cambia on public.avisos for update to authenticated using (public.es_admin()) with check (public.es_admin());
-revoke all on public.pedidos, public.avisos from anon, authenticated;
-grant select on public.pedidos, public.avisos to authenticated;
+revoke all on public.pedidos from anon, authenticated;
+grant select on public.pedidos to authenticated;
 grant update (estado, pagado) on public.pedidos to authenticated;   -- el panel no puede tocar precios ni líneas
-grant update (atendido) on public.avisos to authenticated;
+
+create or replace function public.registra_pedido() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.registro (quien, que, detalle) values (coalesce(auth.jwt() ->> 'email', 'administración'), 'cambia un pedido',
+    jsonb_build_object('codigo', new.codigo, 'de', old.estado, 'a', new.estado, 'cobrado_antes', old.pagado, 'cobrado', new.pagado));
+  return null;
+end $$;
+drop trigger if exists pedidos_registro_t on public.pedidos;
+create trigger pedidos_registro_t after update on public.pedidos for each row
+  when (old.estado is distinct from new.estado or old.pagado is distinct from new.pagado) execute function public.registra_pedido();
 
 -- ------------------------------------------------------------------ utilidades
 create or replace function public.mesa_valida(p_mesa text, p_datos jsonb) returns boolean
@@ -168,32 +205,33 @@ language sql stable security definer set search_path = public as $$
   select jsonb_build_object('estado', estado, 'pagado', pagado) from public.pedidos where id = p_id and token = p_token;
 $$;
 
--- ------------------------------------------------------------------ llamar al camarero / pedir la cuenta
-create or replace function public.crear_aviso(p_mesa text, p_tipo text) returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare d jsonb;
-begin
-  select datos into d from public.carta where id = 1;
-  if d is null or not public.mesa_valida(coalesce(p_mesa, ''), d) or p_mesa = 'barra' then raise exception 'Mesa no válida'; end if;
-  if p_tipo not in ('camarero', 'cuenta') then raise exception 'Aviso no válido'; end if;
-  if exists (select 1 from public.avisos where mesa = p_mesa and tipo = p_tipo and not atendido and creado > now() - interval '2 minutes') then
-    return jsonb_build_object('ok', true, 'repetido', true);
-  end if;
-  if (select count(*) from public.avisos where creado > now() - interval '1 minute') >= 40 then raise exception 'Demasiados avisos'; end if;
-  insert into public.avisos (mesa, tipo) values (p_mesa, p_tipo);
-  return jsonb_build_object('ok', true);
-end $$;
-
-revoke all on function public.crear_pedido(text, text, text, jsonb), public.ver_pedido(uuid, uuid), public.crear_aviso(text, text), public.mesa_valida(text, jsonb) from public;
-grant execute on function public.crear_pedido(text, text, text, jsonb), public.ver_pedido(uuid, uuid), public.crear_aviso(text, text) to anon, authenticated;
+revoke all on function public.crear_pedido(text, text, text, jsonb), public.ver_pedido(uuid, uuid), public.mesa_valida(text, jsonb) from public, anon, authenticated;
+revoke all on function public.carta_guarda_historial(), public.registra_pedido(), public.registra_admins() from public, anon, authenticated;
+grant execute on function public.crear_pedido(text, text, text, jsonb), public.ver_pedido(uuid, uuid) to anon, authenticated;
 
 -- ------------------------------------------------------------------ tiempo real para el panel (respeta RLS)
 do $$ begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
     begin alter publication supabase_realtime add table public.pedidos; exception when duplicate_object then null; end;
-    begin alter publication supabase_realtime add table public.avisos; exception when duplicate_object then null; end;
   end if;
 end $$;
 
--- ------------------------------------------------------------------ limpieza: pedidos y avisos de más de 90 días (con pg_cron, si está)
--- select cron.schedule('mentacanela-limpia', '30 4 * * *', $$delete from public.pedidos where creado < now() - interval '90 days'; delete from public.avisos where creado < now() - interval '7 days'$$);
+-- ------------------------------------------------------------------ limpieza automática (cada hora)
+-- Las notas del cliente se borran a las 24 horas: es texto libre y alguien puede escribir una alergia (dato de salud) o un nombre.
+-- Los pedidos, a los 90 días; el registro, a los 180. Son los plazos que dice la privacidad: si cambian aquí, cambian allí.
+create or replace function public.limpieza() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.pedidos set nota = '', lineas = (select coalesce(jsonb_agg(x || '{"nota": ""}'::jsonb order by o), '[]'::jsonb) from jsonb_array_elements(lineas) with ordinality t(x, o))
+   where creado < now() - interval '24 hours'
+     and (nota <> '' or exists (select 1 from jsonb_array_elements(lineas) y where coalesce(y ->> 'nota', '') <> ''));
+  delete from public.pedidos where creado < now() - interval '90 days';
+  delete from public.registro where cuando < now() - interval '180 days';
+end $$;
+revoke all on function public.limpieza() from public, anon, authenticated;
+do $$ begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('mentacanela-limpia', '30 * * * *', 'select public.limpieza()');
+  else raise notice 'Sin pg_cron: programa public.limpieza() cada hora por otra vía'; end if;
+end $$;

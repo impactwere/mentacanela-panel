@@ -68,12 +68,28 @@
     const ocupado = (form, si, txt) => { const b = $('button[type=submit]', form); if (si) { b.dataset.txt = b.textContent; b.textContent = txt; } else if (b.dataset.txt) b.textContent = b.dataset.txt; b.disabled = si; };
     $$('[data-ver]').forEach((b) => b.addEventListener('click', () => { const i = $(`#${b.dataset.ver}`); const v = i.type === 'password'; i.type = v ? 'text' : 'password'; b.textContent = v ? 'Ocultar' : 'Ver'; b.setAttribute('aria-pressed', String(v)); }));
     let factorId = null;
+    // La sesión caduca: a los 30 minutos sin tocar nada (salvo en la pantalla fija de la barra) y siempre a las 16 horas del
+    // código. La base de datos aplica las 16 horas por su cuenta (es_admin); aquí se avisa en vez de dejar el panel mudo.
+    const HORAS = 16, PARADA = 30 * 60e3;
+    const caduca = async (motivo) => { sucio = false; sessionStorage.setItem('mc-panel-motivo', motivo); await sb.auth.signOut().catch(() => {}); location.reload(); };
+    const CADUCADO = 'Han pasado 16 horas: entra otra vez con tu código.';
+    const horaCodigo = (nivel) => Math.max(0, ...(nivel.currentAuthenticationMethods || []).filter((m) => m && m.method === 'totp').map((m) => Number(m.timestamp) * 1000 || 0));
+    function vigila(desde) {
+      let toque = Date.now();
+      for (const e of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(e, () => { toque = Date.now(); }, { passive: true });
+      const mira = () => {
+        if (Date.now() - desde > HORAS * 3600e3) return caduca(CADUCADO);
+        if (sessionStorage.getItem('mc-panel-fija') !== '1' && Date.now() - toque > PARADA) return caduca('Se ha cerrado la sesión tras 30 minutos sin uso.');
+      };
+      setInterval(mira, 20000);
+    }
+    const motivo = sessionStorage.getItem('mc-panel-motivo'); if (motivo) { sessionStorage.removeItem('mc-panel-motivo'); msg('m-entrar', motivo); }
     async function siguiente() {
       const { data: { session } } = await sb.auth.getSession();
       if (!session) { ver('entrar'); return; }
       const { data: nivel, error } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
       if (error) { ver('entrar'); return; }
-      if (nivel.currentLevel === 'aal2') { await conPermiso(); return; }
+      if (nivel.currentLevel === 'aal2') { if (Date.now() - horaCodigo(nivel) > HORAS * 3600e3) { await caduca(CADUCADO); return; } await conPermiso(); return; }
       const { data: f } = await sb.auth.mfa.listFactors();
       const hecho = (f?.totp || []).find((x) => x.status === 'verified');
       if (hecho) { factorId = hecho.id; $('#c-codigo').value = ''; msg('m-codigo', ''); ver('codigo'); return; }
@@ -85,6 +101,9 @@
     async function conPermiso() {
       const { data: ok, error } = await sb.rpc('es_admin');
       if (error || ok !== true) { await sb.auth.signOut().catch(() => {}); ver('nopermiso'); return; }
+      const { data: nivel } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+      vigila((nivel && horaCodigo(nivel)) || Date.now());
+      if (sessionStorage.getItem('mc-panel-anotada') !== '1') { const { error: e3 } = await sb.rpc('registra_entrada'); if (!e3) sessionStorage.setItem('mc-panel-anotada', '1'); }
       dentro(fuenteSupabase(sb));
     }
     $('#f-entrar').addEventListener('submit', async (e) => {
@@ -95,7 +114,9 @@
       try {
         const { error } = await sb.auth.signInWithPassword({ email, password });
         if (error) { msg('m-entrar', /rate|many/i.test(error.message) ? 'Demasiados intentos. Espera unos minutos.' : 'Correo o contraseña incorrectos.'); return; }
-        $('#e-clave').value = ''; await siguiente();
+        $('#e-clave').value = ''; sessionStorage.removeItem('mc-panel-anotada');
+        if ($('#e-fija').checked) sessionStorage.setItem('mc-panel-fija', '1'); else sessionStorage.removeItem('mc-panel-fija');
+        await siguiente();
       } catch (_) { msg('m-entrar', 'No hay conexión con el servidor. Prueba otra vez.'); } finally { ocupado(e.target, false); }
     });
     async function verifica(input, aviso, form) {

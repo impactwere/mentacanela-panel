@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' https://pcoylwdfytixtczsryol.supabase.co wss://pcoylwdfytixtczsryol.supabase.co; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="theme-color" content="#2B1F17">
+<script src="marco.js"></script>
 <title>Comandas · MentaCanela</title>
 <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="fuentes-web/letras-c86e211eb7.css">
@@ -41,9 +42,11 @@
     <input id="e-correo" type="email" autocomplete="username" required maxlength="120">
     <label for="e-clave">Contraseña</label>
     <div class="clave"><input id="e-clave" type="password" autocomplete="current-password" required maxlength="200"><button type="button" class="ver-clave" data-ver="e-clave" aria-label="Enseñar la contraseña" aria-pressed="false">Ver</button></div>
+    <label class="fija"><input type="checkbox" id="e-fija"> Es la pantalla fija de la barra (no cerrar al estar parada)</label>
     <p class="aviso" role="alert" id="m-entrar"></p>
     <button class="btn" type="submit">Entrar</button>
   </form>
+  <p class="nota">Se guarda quién entra y qué cambia, por seguridad. <a href="privacidad.html">Privacidad</a></p>
 </main>
 
 <!-- Alta de los dos pasos (primera vez) -->
