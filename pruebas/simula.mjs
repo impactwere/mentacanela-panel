@@ -229,7 +229,7 @@ try {
   if (await vis(barra, '#b-guardar')) { await toca(barra, '#b-guardar'); await espera(500); } C = await carta();
   ok(JSON.stringify(C.secciones) === antes, 'un precio que no vale no cambia nada', String(pl(b).precio)); await toca(barra, '#b-descartar'); await espera(200);
   // producto nuevo con nombre raro, dos veces el mismo
-  await jefa.evaluate(() => document.querySelector('.sec-ed-cab button').click()); await espera(150);
+  await jefa.evaluate(() => document.querySelectorAll('.sec-ed-cab button')[1].click()); /* la segunda sección: la primera son los desayunos, que no se piden pasadas las 12:30 */ await espera(1); await espera(150);
   await jefa.$eval('#n-nombre', (x) => { x.value = 'Roscón <script>alert(1)</script>'; }); await jefa.$eval('#n-precio', (x) => { x.value = '2.75'; }); await toca(jefa, '#b-nuevoOk'); await espera(200); await toca(jefa, '#b-guardar'); await espera(700);
   C = await carta(); const nuevo = MC.platos(C).find((x) => /^Roscón/.test(x.nombre)); ok(nuevo && nuevo.precio === 2.75, 'el producto nuevo queda en la carta');
   // sin conexión: el interruptor no miente
