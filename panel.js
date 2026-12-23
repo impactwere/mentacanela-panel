@@ -246,12 +246,14 @@
 
   // al abrir el panel llegan de golpe todos los pedidos del día: se pinta una vez, no una por pedido
   let pintando = 0; const pintaLuego = () => { if (!pintando) pintando = setTimeout(() => { pintando = 0; pintaComandas(); }, 30); };
+  // solo los estados que existen: «__proto__», una lista o cualquier invento dejaría el panel sin poder pintar ninguna comanda
+  const estadoBueno = (e) => typeof e === 'string' && Object.keys(MC.ESTADOS).includes(e);
   function llega(ev) {
     if (!ev || !ev.t) return;
     const reciente = arrancado && (Date.now() - (ev.ts || 0) < 120000 || (ev.tarde && ev.estado === 'nuevo')); // el que llega tarde también suena
     if (ev.t === 'pedido') {
       if (pedidos.has(ev.id)) return;
-      const p = Object.assign({}, ev, { estado: ev.estado || 'nuevo', pagado: !!ev.pagado, ts: Number(ev.ts) > 0 && Number(ev.ts) < Date.now() + 864e5 ? Number(ev.ts) : Date.now(), lineas: Array.isArray(ev.lineas) ? ev.lineas.filter((l) => l && typeof l === 'object') : [] });
+      const p = Object.assign({}, ev, { estado: estadoBueno(ev.estado) ? ev.estado : 'nuevo', pagado: !!ev.pagado, ts: Number(ev.ts) > 0 && Number(ev.ts) < Date.now() + 864e5 ? Number(ev.ts) : Date.now(), lineas: Array.isArray(ev.lineas) ? ev.lineas.filter((l) => l && typeof l === 'object') : [] });
       const pend = estadosPendientes.get(ev.id); if (pend) { p.estado = pend.estado; p.pagado = pend.pagado; estadosPendientes.delete(ev.id); }
       p.rev = revisa(p);
       pedidos.set(p.id, p);
@@ -259,8 +261,9 @@
       pintaLuego();
     } else if (ev.t === 'estado') {
       const p = pedidos.get(ev.id);
+      if (!estadoBueno(ev.estado)) return;
       if (!p) { estadosPendientes.set(ev.id, { estado: ev.estado, pagado: !!ev.pagado }); return; }
-      if (MC.ESTADOS[ev.estado] || ev.estado === 'cancelado') p.estado = ev.estado;
+      p.estado = ev.estado;
       if ('pagado' in ev) p.pagado = !!ev.pagado;
       p.recien = false; pintaLuego();
     }

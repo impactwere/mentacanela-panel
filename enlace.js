@@ -48,7 +48,7 @@
     function anota(ev, propio = false) {
       if (!ev || !ev.t || !(ev.ts > Date.now() - 12 * 3600e3)) return false;
       const k = clave(ev); if (vistos.has(k)) return false; vistos.add(k);
-      if (remoto) { recibidos.push(ev); if (recibidos.length > 600) recibidos.splice(0, recibidos.length - 600); }
+      if (remoto) { recibidos.push(ev); if (recibidos.length > 3000) recibidos.splice(0, recibidos.length - 3000); }
       else if (propio) guarda(LOG, [...historial(), ev].slice(-400));
       oyentes.forEach((f) => { try { f(ev); } catch (e) { console.error(e); } });
       return true;
