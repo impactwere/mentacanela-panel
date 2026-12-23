@@ -25,7 +25,28 @@ Para el local de verdad:
    Hacer ese primer alta **en persona**, nada más crear la cuenta: hasta entonces solo la protege la contraseña.
 7. **Imprimir los QR desde el panel** («Mesas y QR») después de instalar: cada uno lleva la clave de su mesa y sin ella no se puede
    pedir. Los QR de la demo no valen para la versión real.
-8. Cambiar `privacidad.html` de los dos por la del local (borrador en `Proyectos/MentaCanela/Contrato_y_documentación/`).
+8. Cambiar `privacidad.html` de los dos por la del local: están escritas en `Proyectos/MentaCanela/Contrato_y_documentación/`
+   («privacidad de la CARTA» y «del PANEL», versión real). Hay que rellenar lo que va entre [corchetes].
+9. Database → Settings: exigir SSL en las conexiones (apagado de fábrica). Encender la copia diaria (apartado siguiente).
+10. `node pruebas/antes-de-abrir.mjs`: repasa todo lo anterior desde fuera. Con un solo ✗ no se abre.
+
+## Copia de seguridad
+
+Cada día, `.github/workflows/copia-mentacanela.yml` del repositorio privado `impactwere/impactwere` saca los datos con un usuario
+que solo puede hacer eso, los cifra, **los restaura en una base de prueba para comprobar que valen** y guarda el archivo 30 días.
+Las notas de los clientes no entran. Está apagada hasta que se haga esto una vez:
+
+1. En el SQL Editor: `alter role copias with login password '<larga y al azar>';`
+2. En `impactwere/impactwere` → Settings → Secrets and variables → Actions, tres secretos:
+   `MENTACANELA_COPIA_BD` (`postgres://copias.<ref>:<contraseña>@<pooler, modo sesión>:5432/postgres`), `MENTACANELA_COPIA_CLAVE`
+   (20 letras o más) y `MENTACANELA_COPIA_CA` (el certificado que se descarga en Database → Settings → SSL).
+   **Guardar la clave también en el gestor de contraseñas:** sin ella ninguna copia se abre.
+3. Variable `COPIA_MENTACANELA` = `si`. Lanzarla a mano una vez (Actions → «Copia diaria de MentaCanela» → Run workflow) y ver que acaba en verde.
+
+**Restaurar:** descargar el archivo de la última copia (Actions → la ejecución → Artifacts) y, en un proyecto nuevo con `instalar.sql` y
+`carta-inicial.sql` ya ejecutados: `COPIA_CLAVE=… node supabase/copia.mjs restaura <archivo> > vuelta.sql`, y ejecutar `vuelta.sql`
+en su SQL Editor. Si esa base ya tiene pedidos, se niega. Después, crear otra vez las cuentas del personal en Authentication (las
+contraseñas no están en la copia; los permisos y las claves de los QR, sí) y borrar `vuelta.sql`, que va sin cifrar.
 
 **Perder el móvil o dejar de trabajar allí:** quitar el acceso es inmediato con `delete from public.admins where email = '…';`.
 Para un móvil nuevo: comprobar por teléfono que es esa persona y borrar su factor en Authentication → Users.
@@ -70,5 +91,5 @@ Para un móvil nuevo: comprobar por teléfono que es esa persona y borrar su fac
 - Pasarela Redsys (servidor o Edge Function que cree el pedido como «pendiente de pago» y lo marque pagado solo con la
   notificación firmada del banco).
 - Envío de cada pedido a su TPV **Epos Now** por su API (necesita su «API Device» de Back Office → Web Integrations).
-- **Copia de seguridad** diaria y cifrada fuera de Supabase, con una restauración probada. Sin ella no se abre con clientes.
+- **Copia de seguridad:** encenderla (arriba) y ensayar una restauración en un proyecto de Supabase. Probada en local de punta a punta, no allí.
 - Comprobar tras instalar que la limpieza está programada: `select jobname, schedule from cron.job;`

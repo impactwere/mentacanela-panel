@@ -206,6 +206,8 @@ declare
   lineas jsonb := '[]'::jsonb; sel jsonb; eleccion text[]; hay_alcohol boolean := false; es_alcohol boolean;
   cod text := ''; alfabeto text := 'ACDEFGHJKMNPQRTUVWXY34679'; i int; nuevo public.pedidos;
 begin
+  -- primero lo que ocupa, que no cuesta nada: pasar varios MB a texto solo para medirlos tardaba más que rechazarlos
+  if pg_column_size(p_lineas) > 200000 then raise exception 'Pedido vacío o demasiado largo'; end if;
   if octet_length(coalesce(p_lineas::text, '')) > 60000 then raise exception 'Pedido vacío o demasiado largo'; end if;
   if p_id is not null then
     select * into nuevo from public.pedidos where id = p_id;
@@ -314,6 +316,27 @@ begin
   delete from public.registro where cuando < now() - interval '180 days';
 end $$;
 revoke all on function public.limpieza() from public, anon, authenticated;
+
+-- ------------------------------------------------------------------ copia diaria (supabase/copia.mjs)
+-- El usuario «copias» solo puede llamar a copia(): no lee tablas ni cambia nada. Se crea sin contraseña, así que no puede entrar
+-- hasta que alguien la ponga:  alter role copias with login password '<larga y al azar>';   (y se apaga con: alter role copias nologin;)
+-- Las notas de los clientes van en blanco: se borran a las 24 horas y en una copia durarían más.
+do $$ begin if not exists (select 1 from pg_roles where rolname = 'copias') then create role copias nologin connection limit 2; end if; end $$;
+create or replace function public.copia() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('hecha', now(), 'tablas', jsonb_build_object(
+    'admins', coalesce((select jsonb_agg(to_jsonb(a) order by a.email) from public.admins a), '[]'::jsonb),
+    'mesas_claves', coalesce((select jsonb_agg(to_jsonb(m) order by m.mesa) from public.mesas_claves m), '[]'::jsonb),
+    'carta', coalesce((select jsonb_agg(to_jsonb(c)) from public.carta c), '[]'::jsonb),
+    'carta_historial', coalesce((select jsonb_agg(to_jsonb(h) order by h.n) from public.carta_historial h), '[]'::jsonb),
+    'pedidos', coalesce((select jsonb_agg(to_jsonb(p) || jsonb_build_object('nota', '', 'lineas',
+        (select coalesce(jsonb_agg(x || '{"nota": ""}'::jsonb order by o), '[]'::jsonb) from jsonb_array_elements(p.lineas) with ordinality t(x, o))) order by p.creado) from public.pedidos p), '[]'::jsonb),
+    'registro', coalesce((select jsonb_agg(to_jsonb(r) order by r.n) from public.registro r), '[]'::jsonb)));
+$$;
+revoke all on function public.copia() from public, anon, authenticated;
+grant usage on schema public to copias;
+grant execute on function public.copia() to copias;
+
 do $$ begin
   if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
     create extension if not exists pg_cron;

@@ -39,6 +39,8 @@ CHROME=<chrome.exe> node pruebas/inyeccion.mjs                                  
 CHROME=<chrome.exe> node pruebas/personal.mjs --semilla 1                                               # despistes del personal: precios, horarios, nombres…
 PGLITE=<carpeta> node pruebas/ataques.mjs 1 3000                                                       # permisos exactos, suplantaciones y pedidos deformes
 PGLITE=<la misma> CHROME=<chrome.exe> node pruebas/simula.mjs --semilla 1 --clientes 6                         # jornada simulada: clientes torpes y dos personas en el panel
-PGLITE=<carpeta con @electric-sql/pglite@0.3> node pruebas/supabase.mjs                                         # SQL en PostgreSQL (60)
+PGLITE=<carpeta con @electric-sql/pglite@0.3> node pruebas/supabase.mjs                                         # SQL en PostgreSQL (72)
+PGLITE=<la misma> node pruebas/copia.mjs                                                                   # copia cifrada, restauración y permisos (29)
+node pruebas/antes-de-abrir.mjs                                                                             # ¿se puede abrir la versión real? En la demo dice que no
 ```
 `panel.mjs` usa el modo `local`; `supabase.mjs` ejecuta `instalar.sql` en PostgreSQL (PGlite) imitando los roles de Supabase.

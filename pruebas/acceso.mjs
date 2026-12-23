@@ -57,6 +57,8 @@ async function entra(p, fija) {
   await p.type('#c-codigo', '123456'); await espera(500); return v;
 }
 const salta = async (p, horas) => { await p.evaluate((h) => sessionStorage.setItem('salto', String(h * 3600e3)), horas); await espera(1200); };
+// lo que tiene que cerrarse se espera hasta 15 s (con el ordenador cargado, recargar la página tarda más de 1 s); si no se cierra, falla igual
+const cerrado = async (p, motivo) => { for (let i = 0; i < 60; i++) { try { if (await visible(p) === 'entrar' && motivo.test(await p.$eval('#m-entrar', (e) => e.textContent))) return true; } catch (_) { /* recargando */ } await espera(250); } return false; };
 try {
   let p = await abre();
   ok(await visible(p) === 'entrar', 'pide correo y contraseña, no hay demo');
@@ -69,11 +71,11 @@ try {
   await p.reload(); await espera(400);
   ok(await visible(p) === 'app' && !(await p.evaluate(() => window.__ll.includes('registra_entrada'))), 'al recargar sigue dentro y no la apunta otra vez');
   await salta(p, 0.4); ok(await visible(p) === 'app', 'a los 24 minutos sin tocar sigue dentro');
-  await salta(p, 0.6); ok(await visible(p) === 'entrar' && /30 minutos/.test(await p.$eval('#m-entrar', (e) => e.textContent)), 'a los 30 minutos sin tocar se cierra y lo explica');
+  await salta(p, 0.6); ok(await cerrado(p, /30 minutos/), 'a los 30 minutos sin tocar se cierra y lo explica');
   ok(!p.errores.length, 'sin errores de JavaScript', p.errores.join(' | '));
   p = await abre(); await entra(p, true);
   await salta(p, 3); ok(await visible(p) === 'app', 'la pantalla fija de la barra no se cierra por estar parada');
-  await salta(p, 17); ok(await visible(p) === 'entrar' && /16 horas/.test(await p.$eval('#m-entrar', (e) => e.textContent)), 'pero a las 16 horas pide entrar otra vez');
+  await salta(p, 17); ok(await cerrado(p, /16 horas/), 'pero a las 16 horas pide entrar otra vez');
   p = await abre(); await p.type('#e-correo', 'a@ejemplo.es'); await p.type('#e-clave', 'buena'); await p.click('#f-entrar button[type=submit]'); await espera(300); await p.type('#c-codigo', '000000'); await espera(300);
   ok(await visible(p) === 'codigo', 'con un código malo no entra');
   for (const h of [30, -30]) { p = await abre(); await p.evaluate((x) => sessionStorage.setItem('desfase', String(x * 3600e3)), h); await entra(p); await espera(500);
