@@ -135,6 +135,15 @@
   const CAMPOS = ['nombre', 'corto', 'precio', 'desc', 'agotado', 'oculto', 'etiquetas', 'foto', 'alergenos'];
   // alérgenos: solo identificadores cortos (los 14 del reglamento, ver plantillas.js); lo demás se descarta
   const limpiaAlerg = (a) => (Array.isArray(a) ? [...new Set(a.filter((x) => typeof x === 'string' && /^[a-z-]{2,20}$/.test(x)))].slice(0, 14) : []);
+  // Cada campo, solo si es de su tipo: un dato roto en la base de datos no puede dejar sin carta ni sin panel (undefined = se ignora).
+  const LIMPIA = {
+    nombre: (v) => (typeof v === 'string' && v.trim() ? v.slice(0, 80) : undefined), corto: (v) => (typeof v === 'string' ? v.trim().slice(0, 80) : undefined),
+    precio: (v) => (typeof v !== 'object' && Number(v) > 0 && Number(v) <= 500 ? Number(v) : undefined), desc: (v) => (typeof v === 'string' ? v.slice(0, 240) : v === null ? '' : undefined),
+    agotado: (v) => v === true, oculto: (v) => v === true, foto: (v) => (typeof v === 'string' && /^[a-z0-9_-]{0,80}$/i.test(v) ? v : v === null ? null : undefined),
+    etiquetas: (v) => (Array.isArray(v) ? v.filter((e) => typeof e === 'string').slice(0, 6) : undefined), alergenos: limpiaAlerg,
+  };
+  const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const horarioValido = (h) => Array.isArray(h) && h.length === 7 && h.every((d) => d && typeof d === 'object' && Array.isArray(d.tramos) && d.tramos.length <= 3 && d.tramos.every((t) => Array.isArray(t) && t.length === 2 && t.every((x) => typeof x === 'string' && HM.test(x))));
   function aplicaParche(F, parche) {
     const C = JSON.parse(JSON.stringify(F));
     if (!parche || typeof parche !== 'object') return C;
@@ -144,18 +153,19 @@
       s.platos = s.platos.filter((p) => !borrados.has(p.id));
       for (const p of s.platos) {
         const c = cambios[p.id]; if (!c || typeof c !== 'object') continue;
-        for (const k of CAMPOS) if (k in c) p[k] = k === 'alergenos' ? limpiaAlerg(c[k]) : c[k];
-        if ('nombre' in c && !('corto' in c)) delete p.corto; // si le cambian el nombre, el corto de antes ya no vale (salía en el pedido)
+        for (const k of CAMPOS) if (k in c) { const v = LIMPIA[k](c[k]); if (v !== undefined) p[k] = v; }
+        if (LIMPIA.nombre(c.nombre) && !('corto' in c)) delete p.corto; // si le cambian el nombre, el corto de antes ya no vale (salía en el pedido)
       }
     }
     for (const n of Array.isArray(parche.nuevos) ? parche.nuevos.slice(0, 300) : []) {
+      if (!n || typeof n !== 'object') continue;
       const s = C.secciones.find((x) => x.id === n.sec); const p = n.plato;
       if (!s || !p || typeof p.id !== 'string' || !/^n-[a-z0-9-]{1,40}$/.test(p.id) || s.platos.some((x) => x.id === p.id)) continue;
       const limpio = { id: p.id, nombre: String(p.nombre || '').slice(0, 80), precio: Number(p.precio), desc: String(p.desc || '').slice(0, 240), etiquetas: Array.isArray(p.etiquetas) ? p.etiquetas.filter((e) => typeof e === 'string').slice(0, 3) : [], agotado: !!p.agotado, oculto: !!p.oculto, claves: [] };
       if (p.alergenos) limpio.alergenos = limpiaAlerg(p.alergenos);
       if (limpio.nombre && limpio.precio > 0 && limpio.precio <= 500) s.platos.push(limpio);
     }
-    if (Array.isArray(parche.horario) && parche.horario.length === 7) C.horario = parche.horario;
+    if (horarioValido(parche.horario)) C.horario = parche.horario.map((d, i) => ({ dia: C.horario[i].dia, tramos: d.tramos }));
     if (Number(parche.mesas) >= 1 && Number(parche.mesas) <= 80) C.mesas = Math.floor(Number(parche.mesas));
     if (parche.pagos && typeof parche.pagos === 'object') C.pagos = { efectivo: !!parche.pagos.efectivo, movil: !!parche.pagos.movil };
     if (typeof parche.desayunosHasta === 'string' && /^\d{2}:\d{2}$/.test(parche.desayunosHasta)) { C.desayunosHasta = parche.desayunosHasta; for (const s of C.secciones) if (s.soloHasta) s.soloHasta = parche.desayunosHasta; }
