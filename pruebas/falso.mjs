@@ -9,11 +9,11 @@ export const NOTA = 'nota-secreta-alergia', CLAVE = 'contraseña-inventada';
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
 export function servidor() { // cada escenario tiene el suyo: así van a la vez sin molestarse
-  const E = { falla: '', pedidos: [], urls: [], permiso: true, salidas: 0, vida: 3600, renovadas: 0, renueva: true, correos: [] };
+  const E = { falla: '', pedidos: [], urls: [], permiso: true, salidas: 0, vida: 3600, renovadas: 0, renueva: true, correos: [], clave: CLAVE, ajenas: 0, cambios: [], cierra: [] };
   const jwt = (aal) => { const t = Math.floor(Date.now() / 1000); return `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: '11111111-1111-4111-8111-111111111111', email: 'barra@ejemplo.es', role: 'authenticated', aal, amr: [{ method: 'password', timestamp: t }, ...(aal === 'aal2' ? [{ method: 'totp', timestamp: t }] : [])], session_id: 's', iat: t, exp: t + E.vida })}.${Buffer.from('firma-inventada!').toString('base64url')}`; };
-  const user = { id: '11111111-1111-4111-8111-111111111111', aud: 'authenticated', role: 'authenticated', email: 'barra@ejemplo.es', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z', factors: [{ id: 'f1', factor_type: 'totp', status: 'verified', friendly_name: 'x', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }] };
+  const user = { id: '11111111-1111-4111-8111-111111111111', aud: 'authenticated', role: 'authenticated', email: 'barra@ejemplo.es', app_metadata: {}, user_metadata: { clave_propia: '2026-01-01T00:00:00Z' }, created_at: '2026-01-01T00:00:00Z', factors: [{ id: 'f1', factor_type: 'totp', status: 'verified', friendly_name: 'x', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }] };
   const ses = (aal) => ({ access_token: jwt(aal), refresh_token: 'refresco-secreto', token_type: 'bearer', expires_in: E.vida, expires_at: Math.floor(Date.now() / 1000) + E.vida, user });
-  E.mete = (extra = {}) => { const id = crypto.randomUUID(); const p = { id, codigo: `P${String(E.pedidos.length + 1).padStart(4, '0')}`, mesa: '4', pago: 'efectivo', nota: NOTA, lineas: [{ id: 'red-velvet', nombre: 'Red Velvet', cant: 1, importe: 4.5, unidad: 4.5, eleccion: '', nota: '' }], total: 4.5, alcohol: false, estado: 'nuevo', pagado: false, creado: new Date().toISOString(), ...extra }; E.pedidos.push(p); return p; };
+  E.user = user; E.mete = (extra = {}) => { const id = crypto.randomUUID(); const p = { id, codigo: `P${String(E.pedidos.length + 1).padStart(4, '0')}`, mesa: '4', pago: 'efectivo', nota: NOTA, lineas: [{ id: 'red-velvet', nombre: 'Red Velvet', cant: 1, importe: 4.5, unidad: 4.5, eleccion: '', nota: '' }], total: 4.5, alcohol: false, estado: 'nuevo', pagado: false, creado: new Date().toISOString(), ...extra }; E.pedidos.push(p); return p; };
   const srv = http.createServer(async (q, s) => {
     const cab = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Access-Control-Expose-Headers': '*', 'Content-Type': 'application/json' };
     if (q.method === 'OPTIONS') { s.writeHead(204, cab); return s.end(); }
@@ -39,13 +39,17 @@ export function servidor() { // cada escenario tiene el suyo: así van a la vez 
     if (u.searchParams.get('grant_type') === 'refresh_token') { if (!E.renueva) return di(400, { error_code: 'refresh_token_already_used', msg: 'Invalid Refresh Token: Already Used' }); E.renovadas++; }
     // como Supabase: sin sesión, la tabla no se puede leer; con ella caducada, 401
     if (u.pathname === '/rest/v1/pedidos') { const t = (q.headers.authorization || '').slice(7); let c = {}; try { c = JSON.parse(Buffer.from(t.split('.')[1] || '', 'base64url')); } catch { /* la anon */ } if (c.aal !== 'aal2') return di(401, { code: '42501', message: 'permission denied for table pedidos' }); if (c.exp < Date.now() / 1000) return di(401, { code: 'PGRST301', message: 'JWT expired' }); }
-    if (u.pathname === '/auth/v1/token') return b.password === CLAVE || u.searchParams.get('grant_type') === 'refresh_token' ? di(200, ses(u.searchParams.get('grant_type') === 'refresh_token' ? 'aal2' : 'aal1')) : di(400, { error_code: 'invalid_credentials', msg: 'x' });
+    if (u.pathname === '/auth/v1/user' && q.method === 'PUT') { // como Supabase con «exigir la contraseña actual»
+      if (b.current_password !== E.clave) return di(400, { error_code: 'current_password_mismatch', msg: 'Current password is incorrect' });
+      if (E.filtrada === b.password) return di(422, { error_code: 'weak_password', msg: 'Password is known to be weak', weak_password: { reasons: ['pwned'] } });
+      E.clave = b.password; E.cambios.push(b); Object.assign(user.user_metadata, b.data); return di(200, user); }
+    if (u.pathname === '/auth/v1/token') return b.password === E.clave || u.searchParams.get('grant_type') === 'refresh_token' ? di(200, ses(u.searchParams.get('grant_type') === 'refresh_token' ? 'aal2' : 'aal1')) : di(400, { error_code: 'invalid_credentials', msg: 'x' });
     if (u.pathname === '/auth/v1/user') return di(200, user);
     if (/\/challenge$/.test(u.pathname)) return di(200, { id: 'c', type: 'totp', expires_at: Math.floor(Date.now() / 1000) + 300 });
     if (/\/verify$/.test(u.pathname)) return b.code === '123456' ? di(200, ses('aal2')) : di(422, { error_code: 'mfa_verification_failed', msg: 'x' });
-    if (u.pathname === '/auth/v1/logout') { E.salidas++; s.writeHead(204, cab); return s.end(); }
+    if (u.pathname === '/auth/v1/logout') { E.salidas++; E.cierra.push(u.searchParams.get('scope')); s.writeHead(204, cab); return s.end(); }
     if (u.pathname === '/rest/v1/rpc/es_admin') return di(200, E.permiso ? 'true' : 'false');
-    if (u.pathname === '/rest/v1/rpc/registra_entrada') { s.writeHead(204, cab); return s.end(); }
+    if (u.pathname === '/rest/v1/rpc/registra_entrada') return di(200, String(E.ajenas));
     if (u.pathname === '/rest/v1/rpc/crear_pedido') return di(200, guarda());
     if (u.pathname === '/rest/v1/carta') return di(200, E.datos ? [{ datos: E.datos, parche: E.parche || {} }] : []);
     if (u.pathname === '/rest/v1/pedidos') {
@@ -68,7 +72,7 @@ export async function abre(E, url, { ancho = 390, rapido = 1 } = {}) {
     const real = Date.now.bind(Date); Date.now = () => real() + Number(sessionStorage.getItem('salto') || 0); if (n > 1) { const si = window.setInterval.bind(window); window.setInterval = (f, ms, ...a) => si(f, ms >= 5000 ? ms / n : ms, ...a); } }, rapido);
   await p.goto(url, { waitUntil: 'load' }); await espera(400); return p;
 }
-export const vista = (p) => p.evaluate(() => ['config', 'demo', 'entrar', 'alta', 'codigo', 'nopermiso', 'app'].filter((v) => !document.querySelector(`#v-${v}`).hidden).join());
+export const vista = (p) => p.evaluate(() => ['config', 'demo', 'entrar', 'alta', 'codigo', 'clave', 'nopermiso', 'app'].filter((v) => !document.querySelector(`#v-${v}`).hidden).join());
 export const hasta = async (f, ms = 6000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f().catch(() => false)) return true; await espera(80); } return false; };
 export async function panel(E) {
   const p = await abre(E, `${BASE}/WEB_mentacanela-panel/`, { ancho: 1280, rapido: 15 });

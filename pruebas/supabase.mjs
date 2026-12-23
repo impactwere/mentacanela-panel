@@ -114,10 +114,20 @@ r = await quien('encargado@ejemplo.es', 'aal2', totp(15)); ok(r.filas?.[0]?.a ==
 r = await quien('encargado@ejemplo.es', 'aal2', totp(17)); ok(r.filas?.[0]?.a === false, 'el de hace 17 horas ya no: hay que volver a escribirlo');
 r = await quien('encargado@ejemplo.es', 'aal2', undefined); ok(r.filas?.[0]?.a === false, 'sin la hora del código no entra');
 r = await quien('encargado@ejemplo.es', 'aal2', [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) }]); ok(r.filas?.[0]?.a === false, 'solo con contraseña no entra');
-r = await admin('select public.registra_entrada()'); ok(!r.error, 'queda apuntado quién entra');
+r = await admin('select public.registra_entrada() as n'); ok(r.filas?.[0]?.n === 0, 'queda apuntado quién entra, aunque Supabase no tenga su tabla de sesiones', r.error);
+{ // la contraseña de alguien, usada desde otro sitio sin llegar al código (tabla como la de Supabase)
+  const U = '11111111-1111-4111-8111-111111111111', S = '22222222-2222-4222-8222-222222222222', T = { role: 'authenticated', email: 'encargado@ejemplo.es', aal: 'aal2', amr: totp(1), sub: U, session_id: S };
+  await db.exec(`create type auth.aal_level as enum ('aal1', 'aal2', 'aal3'); create table auth.sessions (id uuid primary key default gen_random_uuid(), user_id uuid not null, created_at timestamptz default now(), aal auth.aal_level, user_agent text, ip inet);
+    insert into auth.sessions (id, user_id, aal, ip) values ('${S}', '${U}', 'aal2', '10.0.0.1');
+    insert into auth.sessions (user_id, aal, ip, created_at) values ('${U}', 'aal1', '10.0.0.1', now()), ('${U}', 'aal1', '203.0.113.9', now()), ('${U}', 'aal1', '198.51.100.7', now() - interval '6 days'), ('${U}', 'aal1', '203.0.113.9', now() - interval '8 days'), ('${U}', 'aal2', '203.0.113.9', now()), (gen_random_uuid(), 'aal1', '203.0.113.9', now())`);
+  r = await como('authenticated', T, 'select public.registra_entrada() as n'); ok(r.filas?.[0]?.n === 2, 'avisa de las veces que han puesto su contraseña desde otro sitio sin el código (no las suyas, ni las viejas, ni las de otros)', JSON.stringify(r));
+  ok((await db.query("select detalle from public.registro where que = 'contraseña usada sin código'")).rows[0]?.detalle.veces === 2, 'y queda en el registro');
+  r = await como('authenticated', T, 'select * from auth.sessions'); ok(r.error && /permission denied/.test(r.error), 'pero nadie lee las sesiones desde el panel'); await db.exec('drop table auth.sessions; drop type auth.aal_level');
+}
 r = await como('authenticated', { role: 'authenticated', email: 'otro@ejemplo.es', aal: 'aal2', amr: totp(1) }, 'select public.registra_entrada()'); ok(r.error, 'otra cuenta no puede apuntarse');
-r = await admin('select que, quien, detalle from public.registro order by n'); const reg = r.filas || [];
+const reg = (await db.query('select que, quien, detalle from public.registro order by n')).rows;
 ok(reg.some((x) => x.que === 'entra' && x.quien === 'encargado@ejemplo.es') && reg.some((x) => x.que === 'cambia un pedido' && x.detalle.a === 'preparando' && x.detalle.cobrado === true) && reg.some((x) => x.que === 'da permiso'), 'el registro dice quién, qué y cuándo');
+for (const t of ['registro', 'carta_historial', 'admins']) { r = await admin(`select * from public.${t}`); ok(r.error && /permission denied/.test(r.error), `desde el panel no se lee ${t}: no lo necesita`); }
 r = await admin("insert into public.registro (que) values ('falso')"); ok(r.error && /permission denied/.test(r.error), 'nadie escribe en el registro a mano');
 r = await admin('delete from public.registro'); ok(r.error && /permission denied/.test(r.error), 'ni lo borra');
 r = await admin("insert into public.admins (email) values ('intruso@ejemplo.es')"); ok(r.error && /permission denied/.test(r.error), 'desde el panel nadie se da permisos');
@@ -140,7 +150,7 @@ const d = (await admin('select datos from public.carta')).filas[0].datos;
 for (const s of d.secciones) for (const p of s.platos) if (p.id === 'red-velvet') p.agotado = true;
 r = await admin("update public.carta set datos = $1::jsonb, parche = '{\"ver\":1}'::jsonb where id = 1", [JSON.stringify(d)]); ok(!r.error, 'el panel guarda la carta');
 r = await pide('5', 'efectivo', [{ id: 'red-velvet', cant: 1 }]); ok(r.error && /no está disponible/.test(r.error), 'un producto agotado ya no se puede pedir');
-r = await admin('select count(*)::int as n from public.carta_historial'); ok(r.filas?.[0]?.n === 1, 'queda la versión anterior en el historial');
+r = { filas: (await db.query('select count(*)::int as n from public.carta_historial')).rows }; ok(r.filas[0].n === 1, 'queda la versión anterior en el historial');
 
 console.log('Servidor y navegador calculan lo mismo (P21):');
 const candidatos = MC.platos(F).filter((p) => !F.secciones.find((s) => s.id === p.sec)?.soloHasta && p.id !== 'red-velvet');

@@ -23,21 +23,32 @@ revoke all on function public.es_admin() from public, anon;
 grant execute on function public.es_admin() to authenticated;
 
 -- ------------------------------------------------------------------ registro: quién entra y qué cambia (se borra a los 180 días)
--- Nadie lo escribe a mano ni lo borra desde el panel: lo escriben los disparadores de abajo y registra_entrada().
+-- Nadie lo escribe, lo borra ni lo lee desde el panel: lo escriben los disparadores de abajo y registra_entrada(), y se consulta en el
+-- SQL Editor. Dice a qué hora entra cada compañero, y para llevar las comandas no hace falta saberlo.
 create table if not exists public.registro (
   n bigserial primary key, cuando timestamptz not null default now(), quien text not null default '', que text not null, detalle jsonb not null default '{}'::jsonb
 );
 alter table public.registro enable row level security;
 revoke all on public.registro from anon, authenticated;
-grant select on public.registro to authenticated;
 drop policy if exists registro_leer on public.registro;
-create policy registro_leer on public.registro for select to authenticated using (public.es_admin());
 
-create or replace function public.registra_entrada() returns void
+-- Devuelve cuántas veces, en los últimos 7 días, alguien ha puesto bien la contraseña de esta persona desde otra dirección IP sin llegar
+-- a poner el código: señal de que la contraseña se sabe. El panel lo avisa. Al cambiarla se cierran esas sesiones y la cuenta vuelve a cero.
+-- Si Supabase cambiara su tabla de sesiones, devuelve 0: este aviso nunca puede impedir entrar.
+drop function if exists public.registra_entrada();
+create or replace function public.registra_entrada() returns int
 language plpgsql security definer set search_path = public as $$
+declare n int := 0;
 begin
   if not public.es_admin() then raise exception 'Sin permiso'; end if;
   insert into public.registro (quien, que) values (lower(auth.jwt() ->> 'email'), 'entra');
+  begin
+    select count(*) into n from auth.sessions s
+     where s.user_id = (auth.jwt() ->> 'sub')::uuid and s.aal::text = 'aal1' and s.created_at > now() - interval '7 days'
+       and s.ip is distinct from (select x.ip from auth.sessions x where x.id = (auth.jwt() ->> 'session_id')::uuid);
+  exception when others then n := 0; end;
+  if n > 0 then insert into public.registro (quien, que, detalle) values (lower(auth.jwt() ->> 'email'), 'contraseña usada sin código', jsonb_build_object('veces', n)); end if;
+  return n;
 end $$;
 revoke all on function public.registra_entrada() from public, anon;
 grant execute on function public.registra_entrada() to authenticated;
@@ -67,13 +78,11 @@ drop policy if exists carta_leer on public.carta;
 create policy carta_leer on public.carta for select using (true);
 drop policy if exists carta_escribir on public.carta;
 create policy carta_escribir on public.carta for all to authenticated using (public.es_admin()) with check (public.es_admin());
-drop policy if exists historial_leer on public.carta_historial;
-create policy historial_leer on public.carta_historial for select to authenticated using (public.es_admin());
+drop policy if exists historial_leer on public.carta_historial; -- el panel no lo usa: se recupera una carta anterior desde el SQL Editor
 revoke all on public.carta, public.carta_historial from anon, authenticated;
 grant select (id, datos, actualizado) on public.carta to anon; -- sin el «parche»: es cosa del panel
 grant select on public.carta to authenticated;
 grant update on public.carta to authenticated;   -- la fila la crea carta-inicial.sql
-grant select on public.carta_historial to authenticated;
 
 -- Una carta estropeada (sin productos, precio imposible, horario roto) no se guarda: dejaría a todo el local sin poder pedir.
 create or replace function public.carta_correcta(d jsonb) returns boolean
@@ -295,6 +304,12 @@ revoke all on function public.carta_correcta(jsonb), public.nota_limpia(text) fr
 grant execute on function public.carta_correcta(jsonb) to authenticated; -- la usa la comprobación al guardar la carta
 revoke all on function public.carta_guarda_historial(), public.registra_pedido(), public.registra_admins() from public, anon, authenticated;
 grant execute on function public.crear_pedido(text, text, text, jsonb, uuid, numeric, text), public.ver_pedido(uuid, uuid) to anon, authenticated;
+
+-- ------------------------------------------------------------------ lo que Supabase puede traer encendido y aquí no se usa
+-- GraphQL: otra puerta a la misma base de datos, que además enseña cómo está hecha.
+do $$ begin
+  if exists (select 1 from pg_extension where extname = 'pg_graphql') then drop extension pg_graphql; end if;
+exception when others then raise notice 'Apaga pg_graphql a mano: Database → Extensions'; end $$;
 
 -- ------------------------------------------------------------------ tiempo real para el panel (respeta RLS)
 do $$ begin

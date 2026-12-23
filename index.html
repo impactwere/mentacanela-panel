@@ -42,6 +42,7 @@
     <input id="e-correo" type="email" autocomplete="username" required maxlength="120">
     <label for="e-clave">Contraseña</label>
     <div class="clave"><input id="e-clave" type="password" autocomplete="current-password" required maxlength="200"><button type="button" class="ver-clave" data-ver="e-clave" aria-label="Enseñar la contraseña" aria-pressed="false">Ver</button></div>
+    <div id="e-robot"></div>
     <label class="fija"><input type="checkbox" id="e-fija"> Es la pantalla fija de la barra (no cerrar al estar parada)</label>
     <p class="aviso" role="alert" id="m-entrar"></p>
     <button class="btn" type="submit">Entrar</button>
@@ -82,6 +83,24 @@
   <button type="button" class="enlace" data-salir>Salir</button>
 </main>
 
+<!-- Poner la contraseña propia: la primera vez, si la que tiene es floja, o desde Ajustes -->
+<main class="tarjeta" id="v-clave" hidden>
+  <h1>Pon tu contraseña</h1>
+  <p class="sub" id="claveSub"></p>
+  <form id="f-clave" novalidate>
+    <input type="email" id="k-correo" autocomplete="username" hidden>
+    <label for="k-actual">Contraseña de ahora</label>
+    <div class="clave"><input id="k-actual" type="password" autocomplete="current-password" required maxlength="200"><button type="button" class="ver-clave" data-ver="k-actual" aria-label="Enseñar la contraseña de ahora" aria-pressed="false">Ver</button></div>
+    <label for="k-nueva">Contraseña nueva</label>
+    <div class="clave"><input id="k-nueva" type="password" autocomplete="new-password" required maxlength="72" minlength="12" aria-describedby="claveAyuda"><button type="button" class="ver-clave" data-ver="k-nueva" aria-label="Enseñar la contraseña nueva" aria-pressed="false">Ver</button></div>
+    <p class="nota" id="claveAyuda">12 caracteres o más. Lo más fácil de recordar: cuatro palabras que no tengan que ver entre sí. Que no la uses en ningún otro sitio.</p>
+    <p class="aviso" role="alert" id="m-clave"></p>
+    <button class="btn" type="submit">Guardar la contraseña</button>
+  </form>
+  <button type="button" class="enlace" id="claveVolver" hidden>Volver sin cambiarla</button>
+  <button type="button" class="enlace" id="claveSalir" data-salir>Salir</button>
+</main>
+
 <main class="tarjeta" id="v-nopermiso" hidden>
   <h1>Esta cuenta no tiene permiso</h1>
   <p class="sub">Has entrado bien, pero tu correo no está en la lista de personas que gestionan el local. Pide a ImpactWere que te den acceso.</p>
@@ -106,6 +125,7 @@
     </div>
   </header>
   <p class="demo-aviso" id="demoAviso" hidden>Demo · Usa datos de prueba. Escanea el QR de «Probar con el móvil» con cualquier móvil y pide.</p>
+  <p class="demo-aviso aviso-clave" id="claveAviso" role="alert" hidden><span></span> <button type="button" class="btn btn-peq btn-2" data-cambia-clave>Cambiar mi contraseña</button></p>
 
 
   <!-- Comandas -->
@@ -186,6 +206,11 @@
       </fieldset>
     </section>
     <p class="ayuda">Los ajustes se guardan con el botón «Guardar cambios» de abajo.</p>
+    <section class="caja" id="miCuenta" hidden>
+      <h2>Tu cuenta</h2>
+      <p class="ayuda">Al cambiar la contraseña se cierra la sesión en los demás aparatos donde hayas entrado.</p>
+      <button type="button" class="btn btn-2" data-cambia-clave>Cambiar mi contraseña</button>
+    </section>
   </main>
 
   <div class="guardar" id="barraGuardar" hidden>

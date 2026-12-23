@@ -66,6 +66,25 @@ async function entradaDoble() {
   const entra = await hasta(async () => await vista(p) === 'app', 20000); let echado = false; for (let i = 0; i < 70 && !echado; i++) { await espera(250); echado = await vista(p) !== 'app'; }
   ok(entra && !echado && await p.$$eval('.comanda', (v) => v.length) === 1, 'panel · una comprobación vieja que falla tarde no echa a quien ya ha entrado', JSON.stringify([entra, await vista(p), await aviso()])); await p.browserContext().close(); E.srv.close(); E.srv.closeAllConnections();
 }
+// Cambiar la contraseña con la librería de verdad: la primera vez, contraseña de ahora mal puesta, filtrada, sin red, aviso de que alguien la sabe
+async function clave() {
+  const E = await servidor(); E.user.user_metadata = {}; E.ajenas = 2; E.filtrada = 'cuatro-perros-verdes-juntos'; const buena = 'lluvia tren melocoton faro';
+  const p = await abre(E, `${BASE}/WEB_mentacanela-panel/`, { ancho: 1280, rapido: 15 }); await hasta(async () => await vista(p) === 'entrar'); const di = () => p.$eval('#m-clave', (e) => e.textContent);
+  await p.evaluate((c) => { document.querySelector('#e-correo').value = 'barra@ejemplo.es'; document.querySelector('#e-clave').value = c; document.querySelector('#f-entrar button[type=submit]').click(); }, CLAVE); await hasta(async () => await vista(p) === 'codigo');
+  await p.$eval('#c-codigo', (e) => { e.value = '123456'; e.dispatchEvent(new Event('input', { bubbles: true })); }); ok(await hasta(async () => await vista(p) === 'clave') && !E.urls.some((u) => /rest\/v1\/pedidos/.test(u)), 'contraseña · la primera vez obliga a poner la propia antes de ver ningún pedido', await vista(p));
+  const pon = async (a, n) => { await p.evaluate((x, y) => { document.querySelector('#m-clave').textContent = ''; document.querySelector('#k-actual').value = x; document.querySelector('#k-nueva').value = y; document.querySelector('#f-clave button[type=submit]').click(); }, a, n); await hasta(async () => !!await di() || await vista(p) === 'app', 9000); return di().catch(() => ''); };
+  const r = [await pon('otra', buena), await pon(CLAVE, E.filtrada)]; E.falla = '500'; r.push(await pon(CLAVE, buena)); E.falla = 'corte'; r.push(await pon(CLAVE, buena)); E.falla = '';
+  ok(/no es esa/.test(r[0]) && /filtración/.test(r[1]) && /No hay conexión/.test(r[2]) && /No hay conexión/.test(r[3]) && !E.cambios.length, 'contraseña · la de ahora mal, una filtrada, el servidor roto y sin red: lo explica sin detalles internos y no la cambia', JSON.stringify(r));
+  await pon(CLAVE, buena); const dentro = await hasta(async () => await vista(p) === 'app'); const g = await guardado(p);
+  ok(dentro && E.cambios.length === 1 && E.cierra.includes('others') && !g.includes(buena) && !E.urls.some((u) => /lluvia/.test(u)), 'contraseña · al cambiarla entra, se cierran las demás sesiones y no queda guardada en el aparato', JSON.stringify([dentro, E.cambios.length, E.cierra]));
+  ok(await p.$eval('#claveAviso', (e) => !e.hidden && /desde otro sitio 2 veces/.test(e.textContent)), 'contraseña · si alguien la ha usado sin poner el código, el panel lo avisa', await p.$eval('#claveAviso', (e) => e.textContent));
+  await p.click('#claveAviso button'); await hasta(async () => await vista(p) === 'clave'); E.mete(); await p.click('#claveVolver'); ok(await vista(p) === 'app' && await hasta(async () => await p.$$eval('.comanda', (v) => v.length) === 1), 'contraseña · mientras se cambia siguen llegando pedidos y se puede volver', await vista(p));
+  await p.click('#claveAviso button').catch(() => p.evaluate(() => document.querySelector('#miCuenta button').click())); const abierta = await hasta(async () => await vista(p) === 'clave'); await p.evaluate(() => sessionStorage.setItem('salto', '125000')); ok(abierta && await hasta(async () => await vista(p) === 'app'), 'contraseña · si se queda abierta sin tocar, vuelve sola a las comandas', await vista(p));
+  ok(!p.errores.length, 'contraseña · sin errores de JavaScript', p.errores.join(' | ')); await p.browserContext().close(); E.srv.close(); E.srv.closeAllConnections();
+  // sin red al entrar: no es una contraseña mala ni gasta intentos
+  const E2 = await servidor(); const q = await abre(E2, `${BASE}/WEB_mentacanela-panel/`, { ancho: 1280 }); await hasta(async () => await vista(q) === 'entrar'); E2.falla = 'corte'; let t = ''; for (let i = 0; i < 6; i++) { await q.evaluate((c) => { document.querySelector('#m-entrar').textContent = ''; document.querySelector('#e-correo').value = 'barra@ejemplo.es'; document.querySelector('#e-clave').value = c; document.querySelector('#f-entrar button[type=submit]').click(); }, CLAVE); await hasta(async () => !!await q.$eval('#m-entrar', (e) => e.textContent) && !await q.$eval('#f-entrar button[type=submit]', (b) => b.disabled)); t = await q.$eval('#m-entrar', (e) => e.textContent); }
+  ok(/No hay conexión/.test(t) && !await q.evaluate(() => localStorage.getItem('mc-panel-freno')), 'entrar sin red · dice que no hay conexión, no «contraseña incorrecta», y no gasta intentos', t); await q.browserContext().close(); E2.srv.close(); E2.srv.closeAllConnections();
+}
 // La wifi se cae a mitad de respuesta: esas peticiones no pueden quedarse abiertas para siempre. El navegador solo deja seis a la vez por
 // servidor, y con seis atascadas el panel no volvía a recibir un pedido hasta recargarlo.
 async function aMedias() {
@@ -79,6 +98,6 @@ async function aMediasCliente() {
   const libre = await hasta(() => p.evaluate(() => !document.querySelector('#pedidoError').hidden && !document.querySelector('#pedidoEnviar').disabled), 25000);
   ok(libre, 'carta · la respuesta del pedido se queda a medias: lo dice y deja volver a enviar (no se queda en «Enviando…»)', await p.$eval('#pedidoEnviar', (b) => b.textContent)); await p.browserContext().close(); E.srv.closeAllConnections(); E.srv.close();
 }
-const TODAS = [carta, sesion, () => panelCaidas(['corte', '500', 'objeto', 'nulo']), () => panelCaidas(['503', 'html', 'vacio']), () => panelCaidas(['cuelga']), confidencial, entradaDoble, aMedias, aMediasCliente]; // SOLO=entradaDoble: una sola
+const TODAS = [carta, sesion, clave, () => panelCaidas(['corte', '500', 'objeto', 'nulo']), () => panelCaidas(['503', 'html', 'vacio']), () => panelCaidas(['cuelga']), confidencial, entradaDoble, aMedias, aMediasCliente]; // SOLO=entradaDoble: una sola
 await Promise.all(TODAS.filter((f) => !process.env.SOLO || f.name === process.env.SOLO).map((f) => f().catch((e) => { cuenta.mal++; console.log(`  ✗ ${e.stack}`); })));
 console.log(`${cuenta.bien} bien, ${cuenta.mal} mal`); nav.process()?.kill(); process.exit(cuenta.mal ? 1 : 0);

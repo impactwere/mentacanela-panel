@@ -75,7 +75,7 @@ await new Promise((r) => srv.listen(0, '127.0.0.1', r)); const API = `http://127
 const falso = (quien) => `(() => {
   const S = JSON.parse(sessionStorage.getItem('falso') || '{}'); const va = async (b) => { try { return await (await fetch('${API}/panel', { method: 'POST', body: JSON.stringify(Object.assign({ quien: '${quien}' }, b)) })).json(); } catch (e) { return { error: { message: 'red' } }; } };
   const nivel = () => ({ data: { currentLevel: S.t ? 'aal2' : 'aal1', currentAuthenticationMethods: S.t ? [{ method: 'totp', timestamp: S.t }] : [] } });
-  window.supabase = { createClient: () => ({ auth: { getSession: async () => ({ data: { session: S.d ? {} : null } }), signInWithPassword: async () => { S.d = 1; return {}; }, signOut: async () => { sessionStorage.removeItem('falso'); return {}; },
+  window.supabase = { createClient: () => ({ auth: { getSession: async () => ({ data: { session: S.d ? { user: { email: '${quien}', user_metadata: { clave_propia: '2026-01-01' } } } : null } }), signInWithPassword: async () => { S.d = 1; return {}; }, updateUser: async () => ({}), signOut: async () => { sessionStorage.removeItem('falso'); return {}; },
       mfa: { getAuthenticatorAssuranceLevel: async () => nivel(), listFactors: async () => ({ data: { totp: [{ id: 'f', status: 'verified' }], all: [] } }), challengeAndVerify: async () => { S.t = Math.floor(Date.now() / 1000); sessionStorage.setItem('falso', JSON.stringify(S)); return {}; } } },
     rpc: (f) => va({ op: f }),
     from: (t) => t === 'mesas_claves' ? { select: () => va({ op: 'claves' }) } : t === 'pedidos' ? { select: () => ({ gte: (_, desde) => ({ order: () => va({ op: 'pedidos', desde }) }) }), update: (c) => ({ eq: (_, id) => ({ select: () => va({ op: 'estado', c, id }) }) }) }
@@ -174,7 +174,7 @@ async function cliente(n) {
 
 async function abrePanel(quien) {
   const p = await pagina(await nav.createBrowserContext(), `${BASE}/WEB_mentacanela-panel/`, { ancho: uno([1366, 1920, 1024]), alto: 800, quien, rapido: 10 });
-  await p.type('#e-correo', quien); await p.type('#e-clave', 'x'); await toca(p, '#e-fija'); await toca(p, '#f-entrar button[type=submit]'); await p.waitForFunction(() => !document.querySelector('#v-codigo').hidden, { timeout: 8000 }).catch(() => {}); await p.type('#c-codigo', '123456'); await p.waitForFunction(() => !document.querySelector('#v-app').hidden, { timeout: 8000 }).catch(() => {}); await espera(300);
+  await p.type('#e-correo', quien); await p.type('#e-clave', 'tres-patos-azules'); await toca(p, '#e-fija'); await toca(p, '#f-entrar button[type=submit]'); await p.waitForFunction(() => !document.querySelector('#v-codigo').hidden, { timeout: 8000 }).catch(() => {}); await p.type('#c-codigo', '123456'); await p.waitForFunction(() => !document.querySelector('#v-app').hidden, { timeout: 8000 }).catch(() => {}); await espera(300);
   ok(await vis(p, '#v-app'), `${quien} entra al panel`); return p;
 }
 const fila = (id) => `.fila-ed[data-id="${id}"]`;

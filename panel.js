@@ -23,10 +23,10 @@
     $$('[data-logo]').forEach((e) => { e.innerHTML = svg; const s = e.querySelector('svg'); if (s) { s.setAttribute('role', 'img'); s.setAttribute('aria-label', 'MentaCanela'); } });
   }).catch(() => {});
 
-  const vistas = ['config', 'demo', 'entrar', 'alta', 'codigo', 'nopermiso', 'app'];
+  const vistas = ['config', 'demo', 'entrar', 'alta', 'codigo', 'clave', 'nopermiso', 'app'];
   function ver(v) {
     for (const x of vistas) $(`#v-${x}`).hidden = x !== v;
-    if (v !== 'app') { const f = $(`#v-${v} input`) || $(`#v-${v} .btn`) || $(`#v-${v} h1`); if (f) f.focus(); }
+    if (v !== 'app') { const f = $(`#v-${v} input:not([hidden])`) || $(`#v-${v} .btn`) || $(`#v-${v} h1`); if (f) f.focus(); }
   }
 
   // ================================================================ fuentes de datos
@@ -83,6 +83,25 @@
   // ================================================================ entrar
   let fuente = null;
 
+  // Freno a probar contraseñas o códigos en este aparato: al quinto fallo seguido, 1 minuto; desde el sexto, 5. No se quita recargando.
+  // Es el de cortesía: quien ataque sin pasar por el panel se topa con el límite por dirección IP de Supabase, el captcha y el código.
+  const FRENO = 'mc-panel-freno';
+  const freno = {
+    lee() { try { const f = JSON.parse(localStorage.getItem(FRENO)); if (f && f.n > 0 && Math.abs(Date.now() - f.ts) < 3600e3) return f; } catch (_) { /* roto o sin sitio */ } return { n: 0, ts: 0, hasta: 0 }; },
+    falla() { const n = this.lee().n + 1, ts = Date.now(); try { localStorage.setItem(FRENO, JSON.stringify({ n, ts, hasta: n < 5 ? 0 : ts + (n === 5 ? 60e3 : 300e3) })); } catch (_) { /* modo privado */ } return n; },
+    quita() { try { localStorage.removeItem(FRENO); } catch (_) { /* modo privado */ } },
+    aviso() { const q = this.lee().hasta - Date.now(); if (!(q > 0 && q <= 300e3)) return ''; const m = Math.ceil(q / 60e3); return `Demasiados intentos seguidos. Espera ${m === 1 ? '1 minuto' : `${m} minutos`} y prueba otra vez.`; },
+  };
+  /** Por qué no vale una contraseña ('' si vale). La base de datos de cuentas exige lo suyo; aquí se explica antes y se quitan las que se adivinan. */
+  function pegaClave(c, correo) {
+    if (c.length < 12) return 'Es corta: tiene que tener 12 caracteres o más.';
+    if (new TextEncoder().encode(c).length > 72) return 'Es demasiado larga: 72 caracteres como mucho.';
+    let r = c.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    for (const x of ['mentacanela', 'menta', 'canela', 'guadalajara', 'contrasena', 'password', 'qwertyuiop', 'qwerty', 'asdfghjkl', 'admin', 'barra', 'panel', ...String(correo || '').toLowerCase().split(/[@._+-]+/).filter((y) => y.length > 2)]) r = r.split(x).join('');
+    let seguidas = 0; for (let i = 1; i < r.length; i++) if (Math.abs(r.charCodeAt(i) - r.charCodeAt(i - 1)) <= 1) seguidas++;
+    return r.length < 6 || new Set(r).size < 5 || seguidas > r.length / 2 ? 'Es fácil de adivinar: no uses el nombre del local, tu correo, números seguidos ni letras repetidas.' : '';
+  }
+
   let salirFn = () => { sessionStorage.removeItem('mc-panel-demo'); location.reload(); };
   function entrarSupabase() {
     if (!window.supabase) { ver('config'); return; }
@@ -94,9 +113,20 @@
     // Sin red, signOut no borra la sesión del aparato y al recargar se volvía a entrar: se borra siempre, conteste o no el servidor.
     const cierra = async () => { $('#v-app').hidden = true; await Promise.race([sb.auth.signOut().catch(() => {}), new Promise((ok) => setTimeout(ok, 3000))]); for (const k of Object.keys(sessionStorage)) if (k.startsWith('sb-')) sessionStorage.removeItem(k); };
     const msg = (id, t) => { $(`#${id}`).textContent = t || ''; };
+    const sinRed = (e) => !(e && e.status >= 400 && e.status < 500); // la librería devuelve igual un corte que una contraseña mala: el corte no trae un 4xx
+    const muchos = (e) => e.status === 429 || /rate|many/i.test(e.message || '');
     const ocupado = (form, si, txt) => { const b = $('button[type=submit]', form); if (si) { b.dataset.txt = b.textContent; b.textContent = txt; } else if (b.dataset.txt) b.textContent = b.dataset.txt; b.disabled = si; };
     $$('[data-ver]').forEach((b) => b.addEventListener('click', () => { const i = $(`#${b.dataset.ver}`); const v = i.type === 'password'; i.type = v ? 'text' : 'password'; b.textContent = v ? 'Ocultar' : 'Ver'; b.setAttribute('aria-pressed', String(v)); }));
     let factorId = null;
+    // Contra robots (opcional, PANEL.md): Turnstile de Cloudflare. Supabase no mira ni la contraseña si no llega su prueba.
+    let robot = null, prueba = '';
+    if (cfg.supabase.captcha) {
+      const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true;
+      s.onload = () => { robot = window.turnstile.render('#e-robot', { sitekey: cfg.supabase.captcha, language: 'es', size: 'flexible', callback: (t) => { prueba = t; }, 'expired-callback': () => { prueba = ''; } }); };
+      s.onerror = () => msg('m-entrar', 'No se ha podido cargar la comprobación contra robots. Revisa la conexión y recarga la página.');
+      document.head.append(s);
+    }
+    const otraPrueba = () => { prueba = ''; if (robot !== null) window.turnstile.reset(robot); };
     // La sesión caduca: a los 30 minutos sin tocar nada (salvo en la pantalla fija de la barra) y siempre a las 16 horas del
     // código. La base de datos aplica las 16 horas por su cuenta (es_admin); aquí se avisa en vez de dejar el panel mudo.
     const HORAS = 16, PARADA = 30 * 60e3;
@@ -136,32 +166,84 @@
       const { data: ok, error, status } = await sb.rpc('es_admin');
       if (status !== 401 && status !== 403 && (error || typeof ok !== 'boolean')) { sinServidor(); return; }
       if (ok !== true) { await cierra(); ver('nopermiso'); return; }
+      if (yaDentro) return; freno.quita();
+      // la contraseña que le dio otra persona, o una floja, se cambia antes de seguir (lo apunta en su propia cuenta: clave_propia)
+      const { data: { session } } = await sb.auth.getSession();
+      const suya = session?.user?.user_metadata?.clave_propia, floja = sessionStorage.getItem('mc-panel-floja') === '1';
+      if (!suya || floja) { pideClave(suya ? 'La que tienes es corta o fácil de adivinar. Cámbiala para seguir.' : 'Es la primera vez que entras: cambia la que te han dado por una que solo sepas tú.', session?.user?.email); return; }
       if (yaDentro) return; yaDentro = true; msg('m-entrar', '');
       const { data: nivel } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
       vigila((nivel && horaCodigo(nivel)) || Date.now());
-      if (sessionStorage.getItem('mc-panel-anotada') !== '1') { const { error: e3 } = await sb.rpc('registra_entrada'); if (!e3) sessionStorage.setItem('mc-panel-anotada', '1'); }
+      if (sessionStorage.getItem('mc-panel-anotada') !== '1') { const { data: ajenas, error: e3 } = await sb.rpc('registra_entrada'); if (!e3) sessionStorage.setItem('mc-panel-anotada', '1'); if (ajenas > 0) avisaClave(ajenas); }
+      $('#miCuenta').hidden = false;
       dentro(fuenteSupabase(sb, () => caduca('La sesión se ha cerrado o tu cuenta ya no tiene permiso. Entra otra vez para seguir recibiendo pedidos.')));
     }
+    // --------------------------------------------------------------- cambiar la contraseña
+    const avisaClave = (n) => { $('#claveAviso span').textContent = `Alguien ha escrito bien tu contraseña desde otro sitio ${n === 1 ? 'una vez' : `${n} veces`} esta semana, sin llegar a poner el código. Si no has sido tú, cámbiala ahora.`; $('#claveAviso').hidden = false; };
+    function pideClave(porque, correo) {
+      tocada = Date.now(); $('#claveSub').textContent = porque; $('#k-correo').value = correo || ''; for (const x of ['#k-actual', '#k-nueva']) $(x).value = ''; msg('m-clave', '');
+      $('#claveVolver').hidden = !yaDentro; $('#claveSalir').hidden = yaDentro; ver('clave');
+    }
+    $('#claveVolver').addEventListener('click', () => ver('app'));
+    // abierta en pleno servicio tapa las comandas: si nadie escribe en 2 minutos, vuelve sola
+    let tocada = 0; for (const e of ['input', 'pointerdown']) $('#v-clave').addEventListener(e, () => { tocada = Date.now(); });
+    setInterval(() => { if (yaDentro && !$('#v-clave').hidden && Date.now() - tocada > 120e3) ver('app'); }, 10000);
+    $$('[data-cambia-clave]').forEach((b) => b.addEventListener('click', async () => { const { data } = await sb.auth.getSession(); pideClave('Los pedidos siguen llegando mientras la cambias.', data?.session?.user?.email); }));
+    $('#f-clave').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const actual = $('#k-actual').value, nueva = $('#k-nueva').value;
+      const pega = !actual ? 'Escribe la contraseña de ahora.' : actual === nueva ? 'La nueva tiene que ser distinta.' : pegaClave(nueva, $('#k-correo').value);
+      if (pega) { msg('m-clave', pega); return; }
+      ocupado(e.target, true, 'Guardando…'); msg('m-clave', '');
+      try {
+        const { error } = await sb.auth.updateUser({ password: nueva, current_password: actual, data: { clave_propia: new Date().toISOString() } });
+        if (error) {
+          msg('m-clave', muchos(error) ? 'Demasiados intentos. Espera unos minutos.' : sinRed(error) ? 'No hay conexión con el servidor. Prueba otra vez.' : /current/i.test(`${error.code} ${error.message}`) ? 'La contraseña de ahora no es esa.'
+            : error.code === 'same_password' ? 'La nueva tiene que ser distinta.' : error.code === 'weak_password' ? 'Esa contraseña no vale: es floja o ha salido en una filtración. Prueba con otra.' : 'No se ha podido cambiar. Sal, entra otra vez y prueba.');
+          return;
+        }
+        for (const x of ['#k-actual', '#k-nueva']) $(x).value = ''; sessionStorage.removeItem('mc-panel-floja'); $('#claveAviso').hidden = true;
+        const { error: e2 } = await sb.auth.signOut({ scope: 'others' }); // quien la supiera, fuera
+        if (yaDentro) ver('app'); else await conPermiso();
+        toast(e2 ? 'Contraseña cambiada. No se ha podido cerrar la sesión en los demás aparatos: ciérrala en ellos.' : 'Contraseña cambiada. Se ha cerrado la sesión en los demás aparatos.', !!e2);
+      } catch (_) { msg('m-clave', 'No hay conexión con el servidor. Prueba otra vez.'); } finally { ocupado(e.target, false); }
+    });
     $('#f-entrar').addEventListener('submit', async (e) => {
       e.preventDefault();
       const email = $('#e-correo').value.trim().toLowerCase(), password = $('#e-clave').value;
       if (!email || !password) { msg('m-entrar', 'Escribe tu correo y tu contraseña.'); return; }
+      if (freno.aviso()) { msg('m-entrar', freno.aviso()); return; }
+      if (cfg.supabase.captcha && !prueba) { msg('m-entrar', 'Espera un segundo: se está comprobando que no eres un robot.'); return; }
       clearTimeout(reintento); ocupado(e.target, true, 'Entrando…'); msg('m-entrar', '');
       try {
-        const { error } = await sb.auth.signInWithPassword({ email, password });
-        if (error) { msg('m-entrar', /rate|many/i.test(error.message) ? 'Demasiados intentos. Espera unos minutos.' : 'Correo o contraseña incorrectos.'); return; }
+        const { data, error } = await sb.auth.signInWithPassword({ email, password, ...(prueba ? { options: { captchaToken: prueba } } : {}) });
+        if (error) {
+          if (muchos(error)) msg('m-entrar', 'Demasiados intentos. Espera unos minutos.');
+          else if (sinRed(error)) msg('m-entrar', 'No hay conexión con el servidor. Prueba otra vez.');
+          else if (error.code === 'captcha_failed') msg('m-entrar', 'No se ha podido comprobar que no eres un robot. Prueba otra vez.');
+          else { freno.falla(); msg('m-entrar', freno.aviso() || 'Correo o contraseña incorrectos.'); }
+          return;
+        }
+        if (pegaClave(password, email) || data?.weakPassword) sessionStorage.setItem('mc-panel-floja', '1'); else sessionStorage.removeItem('mc-panel-floja');
         $('#e-clave').value = ''; sessionStorage.removeItem('mc-panel-anotada');
         if ($('#e-fija').checked) sessionStorage.setItem('mc-panel-fija', '1'); else sessionStorage.removeItem('mc-panel-fija');
         await siguiente();
-      } catch (_) { msg('m-entrar', 'No hay conexión con el servidor. Prueba otra vez.'); } finally { ocupado(e.target, false); }
+      } catch (_) { msg('m-entrar', 'No hay conexión con el servidor. Prueba otra vez.'); } finally { ocupado(e.target, false); otraPrueba(); }
     });
     async function verifica(input, aviso, form) {
       const code = $(input).value.replace(/\D/g, '');
       if (code.length !== 6) { msg(aviso, 'El código tiene 6 cifras.'); return; }
+      if (freno.aviso()) { msg(aviso, freno.aviso()); return; }
       ocupado(form, true, 'Comprobando…');
       try {
         const { error } = await sb.auth.mfa.challengeAndVerify({ factorId, code });
-        if (error) { msg(aviso, /rate|many/i.test(error.message) ? 'Demasiados intentos. Espera unos minutos.' : 'Código incorrecto o caducado.'); $(input).select(); return; }
+        if (error) {
+          if (muchos(error)) msg(aviso, 'Demasiados intentos. Espera unos minutos.');
+          else if (sinRed(error)) msg(aviso, 'No hay conexión con el servidor.');
+          else if (freno.falla() >= 5) { await cierra(); ver('entrar'); msg('m-entrar', freno.aviso()); } // y otra vez desde la contraseña
+          else { msg(aviso, 'Código incorrecto o caducado.'); $(input).select(); }
+          return;
+        }
         $(input).value = '';
         // con la hora del aparato mal no se verían los pedidos o echaría a los segundos con «han pasado 16 horas»: el código lleva la hora del servidor
         const { data: nv } = await sb.auth.mfa.getAuthenticatorAssuranceLevel(); const srv = nv ? horaCodigo(nv) : 0;

@@ -10,12 +10,21 @@ Para el local de verdad:
    `impactwere.com`: todo lo que cuelga de un mismo dominio comparte permisos en el navegador, y un fallo en cualquier otra demo
    podría alcanzar el panel. Con dominio propio se puede además exigir HTTPS y mandar cabeceras de seguridad.
 1. **Proyecto de Supabase** (región UE) en la cuenta de ImpactWere (ver guía de cuentas del equipo). Authentication → activar
-   MFA TOTP; desactivar el alta libre de usuarios («Allow new users to sign up» apagado); contraseña mínima de 12 caracteres.
+   MFA TOTP; desactivar el alta libre de usuarios («Allow new users to sign up» apagado); contraseña mínima de 12 caracteres y
+   «Require current password when changing password» encendido (sin él, quien coja la tablet abierta podría cambiar la contraseña).
+   En plan de pago, también «Prevent use of leaked passwords». En Authentication → Rate Limits, bajar los intentos de entrada
+   (de fábrica, 150 cada 5 minutos por dirección IP) a 30: de sobra para el personal.
    La cuenta de Supabase, también con doble verificación. En Database → Settings, activar «Enforce SSL on incoming connections».
+   **Contra robots:** en la cuenta de Cloudflare de ImpactWere, crear un widget de Turnstile (gratis) para el dominio del panel. Su clave
+   *secreta* va en Supabase → Authentication → Attack Protection; la *de sitio* (pública), en el paso 4. Así nadie puede probar
+   contraseñas con un programa: el servidor no mira ni la contraseña si no llega la prueba.
 2. SQL Editor: pegar y ejecutar `supabase/instalar.sql`, luego `supabase/carta-inicial.sql`.
-3. **Una cuenta por persona** (nunca compartida). Crear la cuenta del encargado en Authentication → Users (invitar por correo) y darle permiso:
-   `insert into public.admins (email) values ('correo@del-local.es');`
+3. **Una cuenta por persona** (nunca compartida). Crearla en Authentication → Users → Add user con una contraseña provisional al azar
+   (no por invitación: el panel no abre sesiones desde enlaces) y darle permiso: `insert into public.admins (email) values ('correo@del-local.es');`
+   En su primera entrada el panel le obliga a poner la suya, de 12 caracteres o más y que no sea fácil de adivinar.
 4. En **los dos** `conexion.js` (web y panel): `modo: 'supabase'` y `supabase: { url: 'https://<proyecto>.supabase.co', clave: '<anon>' }`.
+   En el del panel, además, `captcha: '<clave de sitio de Turnstile>'` dentro de `supabase`, y en la CSP de su `index.html`:
+   `script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com`.
    Cambiar también la dirección en el `connect-src` de la CSP del `index.html` de los dos (`https://` y, en el panel, `wss://`):
    si no coincide, el navegador bloquea la conexión y `pruebas/acceso.mjs` falla.
    Solo la clave **anon** (es pública y la protege RLS). La `service_role` **nunca** va a un repositorio.
@@ -48,8 +57,9 @@ Las notas de los clientes no entran. Está apagada hasta que se haga esto una ve
 en su SQL Editor. Si esa base ya tiene pedidos, se niega. Después, crear otra vez las cuentas del personal en Authentication (las
 contraseñas no están en la copia; los permisos y las claves de los QR, sí) y borrar `vuelta.sql`, que va sin cifrar.
 
-**Perder el móvil o dejar de trabajar allí:** quitar el acceso es inmediato con `delete from public.admins where email = '…';`.
-Para un móvil nuevo: comprobar por teléfono que es esa persona y borrar su factor en Authentication → Users.
+**Dejar de trabajar allí:** quitar el acceso es inmediato con `delete from public.admins where email = '…';`. Después, borrar su cuenta.
+**Perder el móvil u olvidar la contraseña:** comprobar por teléfono que es esa persona, borrar su cuenta en Authentication → Users y crearla
+otra vez con una provisional. El permiso va por correo, así que no hay que tocar nada más: al entrar pondrá su contraseña y su código nuevos.
 
 ## Qué protege la base de datos (probado en `pruebas/supabase.mjs`)
 
@@ -65,13 +75,20 @@ Para un móvil nuevo: comprobar por teléfono que es esa persona y borrar su fac
 - El panel solo puede cambiar `estado` y `pagado` de un pedido (no precios ni líneas).
 - El código de 6 cifras vale 16 horas aunque la sesión siga abierta; después hay que escribirlo otra vez. Además, el panel se
   cierra a los 30 minutos sin tocarlo, salvo que al entrar se marque «Es la pantalla fija de la barra».
+- Intentos de entrada: el panel hace esperar 1 minuto al quinto fallo seguido y 5 minutos desde el sexto, aunque se recargue; con
+  cinco códigos malos cierra la sesión. Eso frena a quien está delante. Al que ataca sin pasar por el panel lo paran Turnstile, el límite
+  de Supabase por dirección IP (también 15 códigos por minuto) y el código de 6 cifras.
+- Si alguien pone bien la contraseña de una persona desde otro sitio y no llega a poner el código, el panel se lo dice la próxima vez que
+  entra, con un botón para cambiarla. Al cambiarla se cierran las demás sesiones.
 - `registro`: quién entra, quién cambia un pedido (de qué a qué), la carta o los permisos, y cuándo. Desde el panel no se puede
-  escribir ni borrar. Se consulta en Supabase: `select * from public.registro order by n desc limit 100;`
+  leer, escribir ni borrar. Se consulta en Supabase: `select * from public.registro order by n desc limit 100;`
 - Una carta estropeada (sin productos, precio imposible, horario roto) no se puede guardar, y las notas llegan sin caracteres tramposos.
 - Caídas (`pruebas/caidas.mjs`): si el servidor falla o contesta cualquier cosa, la carta no da el pedido por enviado; el panel avisa,
   conserva lo que hay en pantalla y se recupera solo. «Salir» y el cierre por inactividad borran la sesión del aparato aunque no haya red.
 - Limpieza cada hora (`limpieza()`, pg_cron): notas de los clientes a las 24 horas, pedidos a los 90 días y registro a los 180.
-- Cada cambio de carta guarda la versión anterior (últimas 60) en `carta_historial`.
+- Cada cambio de carta guarda la versión anterior (últimas 60) en `carta_historial` (se mira en el SQL Editor).
+- GraphQL, que Supabase puede traer encendido, se quita al instalar: no se usa y enseña cómo está hecha la base de datos.
+- **Al día:** `node pruebas/al-dia.mjs` una vez al mes: librerías originales, sin fallos conocidos y si hay versión nueva.
 - Pago con el móvil: **rechazado** hasta que haya pasarela real (Redsys con su TPV virtual, como `SERVIDOR_aj7-servidor`).
 
 ## Si algo se cae en pleno servicio

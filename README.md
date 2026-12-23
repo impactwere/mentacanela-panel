@@ -19,7 +19,7 @@ Web pública: https://impactwere.com/mentacanela/ · Panel: https://impactwere.c
 - `index.html`, `panel.css`, `panel.js`: el panel. `conexion.js`: modo y canal (los mismos que la web) y dirección de la web.
 - `nucleo.js`, `enlace.js`, `plantillas.js`, `ficha.js`, `img/`: **se copian desde la web** con `python construir.py --panel`
   (en `WEB_mentacanela`). No se editan aquí.
-- `vendor/qrcode.js` (qrcode-generator 1.4.4, MIT) y `vendor/supabase.js` (2.120.0, el mismo del panel de Kebab). Ver `vendor/LICENCIAS.txt`.
+- `vendor/qrcode.js` (qrcode-generator 2.0.4, MIT) y `vendor/supabase.js` (supabase-js 2.120.1, MIT). `node pruebas/al-dia.mjs` dice si hay versión nueva o fallos conocidos. Ver `vendor/LICENCIAS.txt`.
 - `supabase/instalar.sql` y `supabase/carta-inicial.sql`: la base de datos de producción. Ver `PANEL.md`.
 
 ## Pruebas
@@ -27,7 +27,7 @@ Web pública: https://impactwere.com/mentacanela/ · Panel: https://impactwere.c
 ```
 python pruebas/servidor.py .. 8796        # sirve la carpeta con los dos repositorios, como GitHub Pages
 CHROME="C:/Program Files/Google/Chrome/Application/chrome.exe" node pruebas/panel.mjs http://127.0.0.1:8796   # panel + carta (28)
-CHROME="C:/Program Files/Google/Chrome/Application/chrome.exe" node pruebas/acceso.mjs                         # contraseña + código, caducidad y marcos (14)
+CHROME="C:/Program Files/Google/Chrome/Application/chrome.exe" node pruebas/acceso.mjs                         # contraseña + código, intentos, contraseña propia, robots, caducidad y marcos (31)
 CHROME=<chrome.exe> node pruebas/raros.mjs                                                              # recargar al enviar, dos pestañas, móvil sin almacenamiento, carro roto
 CHROME=<chrome.exe> node pruebas/caidas.mjs                                                             # servidor caído o que contesta mal, salir sin red, nada guardado en el aparato
 CHROME=<chrome.exe> node pruebas/aguante.mjs                                                            # red que falla la mitad de las veces, 1.000 pedidos, turno entero
@@ -39,8 +39,9 @@ CHROME=<chrome.exe> node pruebas/inyeccion.mjs                                  
 CHROME=<chrome.exe> node pruebas/personal.mjs --semilla 1                                               # despistes del personal: precios, horarios, nombres…
 PGLITE=<carpeta> node pruebas/ataques.mjs 1 3000                                                       # permisos exactos, suplantaciones y pedidos deformes
 PGLITE=<la misma> CHROME=<chrome.exe> node pruebas/simula.mjs --semilla 1 --clientes 6                         # jornada simulada: clientes torpes y dos personas en el panel
-PGLITE=<carpeta con @electric-sql/pglite@0.3> node pruebas/supabase.mjs                                         # SQL en PostgreSQL (72)
+PGLITE=<carpeta con @electric-sql/pglite@0.3> node pruebas/supabase.mjs                                         # SQL en PostgreSQL (78)
 PGLITE=<la misma> node pruebas/copia.mjs                                                                   # copia cifrada, restauración y permisos (29)
+node pruebas/al-dia.mjs                                                                                     # librerías originales, sin fallos conocidos y si hay versión nueva
 node pruebas/antes-de-abrir.mjs                                                                             # ¿se puede abrir la versión real? En la demo dice que no
 ```
 `panel.mjs` usa el modo `local`; `supabase.mjs` ejecuta `instalar.sql` en PostgreSQL (PGlite) imitando los roles de Supabase.
