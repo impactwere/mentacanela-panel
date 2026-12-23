@@ -53,7 +53,7 @@ const srv = http.createServer(async (q, s) => {
     if (averia.panel) return q.socket.destroy();
     const c = { role: 'authenticated', email: b.quien, aal: 'aal2', amr: [{ method: 'totp', timestamp: Math.floor(Date.now() / 1000) }] };
     if (b.op === 'pedidos') return di(200, await como('authenticated', c, 'select * from public.pedidos where creado >= $1::timestamptz order by creado', [b.desde]));
-    if (b.op === 'estado') return di(200, await como('authenticated', c, `update public.pedidos set estado = $1${'pagado' in b.c ? ', pagado = $3::boolean' : ''} where id = $2::uuid returning id, estado, pagado`, 'pagado' in b.c ? [b.c.estado, b.id, b.c.pagado] : [b.c.estado, b.id]));
+    if (b.op === 'estado') { const ks = Object.keys(b.c); return di(200, await como('authenticated', c, `update public.pedidos set ${ks.map((k, i) => `${k === 'pagado' ? 'pagado' : 'estado'} = $${i + 2}${k === 'pagado' ? '::boolean' : ''}`).join(', ')} where id = $1::uuid returning id, estado, pagado`, [b.id, ...ks.map((k) => b.c[k])])); }
     if (b.op === 'carta') return di(200, await como('authenticated', c, 'select parche from public.carta where id = 1'));
     if (b.op === 'guarda') return di(200, await como('authenticated', c, 'update public.carta set parche = $1::jsonb, datos = $2::jsonb, actualizado = now() where id = 1 and coalesce(parche ->> \'ver\', \'\') = $3 returning id', [JSON.stringify(b.f.parche), JSON.stringify(b.f.datos), String(b.ver ?? '')]));
     if (b.op === 'es_admin' || b.op === 'registra_entrada') { const r = await como('authenticated', c, `select public.${b.op}() as r`); return di(200, r.error ? r : { data: r.data[0].r }); }
