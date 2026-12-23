@@ -7,6 +7,8 @@
 
 -- ------------------------------------------------------------------ quién gestiona
 create table if not exists public.admins (email text primary key check (email = lower(email)));
+-- encargado: todo. camarero: ver y mover pedidos y tomar nota; ni la carta ni los ajustes.
+alter table public.admins add column if not exists rol text not null default 'encargado' check (rol in ('encargado', 'camarero'));
 alter table public.admins enable row level security;
 revoke all on public.admins from anon, authenticated;
 
@@ -21,6 +23,12 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.es_admin() from public, anon;
 grant execute on function public.es_admin() to authenticated;
+create or replace function public.es_encargado() returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.es_admin() and exists (select 1 from public.admins a where a.email = lower(coalesce(auth.jwt() ->> 'email', '')) and a.rol = 'encargado');
+$$;
+revoke all on function public.es_encargado() from public, anon;
+grant execute on function public.es_encargado() to authenticated;
 
 -- ------------------------------------------------------------------ registro: quién entra y qué cambia (se borra a los 180 días)
 -- Nadie lo escribe, lo borra ni lo lee desde el panel: lo escriben los disparadores de abajo y registra_entrada(), y se consulta en el
@@ -58,7 +66,7 @@ language plpgsql security definer set search_path = public as $$
 begin
   insert into public.registro (quien, que, detalle) values (coalesce(auth.jwt() ->> 'email', 'administración'),
     case tg_op when 'INSERT' then 'da permiso' when 'DELETE' then 'quita permiso' else 'cambia permiso' end,
-    jsonb_build_object('correo', case when tg_op = 'DELETE' then old.email else new.email end));
+    jsonb_build_object('correo', case when tg_op = 'DELETE' then old.email else new.email end, 'rol', case when tg_op = 'DELETE' then old.rol else new.rol end));
   return null;
 end $$;
 drop trigger if exists admins_registro_t on public.admins;
@@ -77,7 +85,7 @@ alter table public.carta_historial enable row level security;
 drop policy if exists carta_leer on public.carta;
 create policy carta_leer on public.carta for select using (true);
 drop policy if exists carta_escribir on public.carta;
-create policy carta_escribir on public.carta for all to authenticated using (public.es_admin()) with check (public.es_admin());
+create policy carta_escribir on public.carta for all to authenticated using (public.es_encargado()) with check (public.es_encargado());
 drop policy if exists historial_leer on public.carta_historial; -- el panel no lo usa: se recupera una carta anterior desde el SQL Editor
 revoke all on public.carta, public.carta_historial from anon, authenticated;
 grant select (id, datos, actualizado) on public.carta to anon; -- sin el «parche»: es cosa del panel

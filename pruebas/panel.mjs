@@ -72,18 +72,18 @@ try {
   ok(tarj[0].includes('Efectivo · por cobrar'), 'dice que se cobra en efectivo');
 
   await pan.bringToFront();
-  await pan.click('#l-nuevo .comanda .btn'); await espera(600); // «Empezar a preparar» del más antiguo
+  await pan.click('#l-nuevo .com-acciones .btn'); await espera(600); // «Empezar a preparar» del más antiguo
   ok((await texto(pan, '#nPrep')) === '1', 'pasa a «Preparando»');
   await cli.bringToFront();
   await cli.click('#btnPedido'); await espera(500);
   ok(await cli.$eval('#pedido', (d) => d.open) && !(await cli.$('.seg-pasos')), 'el cliente ya no sigue estados: la bolsa abre «Mi pedido»');
   await cli.keyboard.press('Escape'); await espera(200);
   await pan.bringToFront();
-  await pan.click('#l-preparando .comanda .btn'); await espera(500); // Servido
+  await pan.click('#l-preparando .com-acciones .btn'); await espera(500); // Servido
   ok((await texto(pan, '#nServ')) === '1', 'pasa a «Servidos»');
-  const bCobro = await pan.$$eval('#l-servido .comanda .btn', (bs) => bs.map((b) => b.textContent));
+  const bCobro = await pan.$$eval('#l-servido .com-acciones .btn', (bs) => bs.map((b) => b.textContent));
   ok(bCobro.includes('Cobrado en efectivo'), 'ofrece «Cobrado en efectivo»');
-  await pan.click('#l-servido .comanda .btn'); await espera(500);
+  await pan.click('#l-servido .com-acciones .btn'); await espera(500);
   ok((await texto(pan, '#l-servido .comanda')).includes('Efectivo · cobrado'), 'queda cobrado');
 
   // sin avisos de mesa (se quitaron)

@@ -22,6 +22,8 @@ Para el local de verdad:
 3. **Una cuenta por persona** (nunca compartida). Crearla en Authentication → Users → Add user con una contraseña provisional al azar
    (no por invitación: el panel no abre sesiones desde enlaces) y darle permiso: `insert into public.admins (email) values ('correo@del-local.es');`
    En su primera entrada el panel le obliga a poner la suya, de 12 caracteres o más y que no sea fácil de adivinar.
+   A los camareros, con el permiso justo (ven los pedidos y toman nota; no cambian la carta, los precios ni los ajustes):
+   `insert into public.admins (email, rol) values ('camarera@del-local.es', 'camarero');`
 4. En **los dos** `conexion.js` (web y panel): `modo: 'supabase'` y `supabase: { url: 'https://<proyecto>.supabase.co', clave: '<anon>' }`.
    En el del panel, además, `captcha: '<clave de sitio de Turnstile>'` dentro de `supabase`, y en la CSP de su `index.html`:
    `script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com`.
@@ -61,6 +63,36 @@ contraseñas no están en la copia; los permisos y las claves de los QR, sí) y 
 **Perder el móvil u olvidar la contraseña:** comprobar por teléfono que es esa persona, borrar su cuenta en Authentication → Users y crearla
 otra vez con una provisional. El permiso va por correo, así que no hay que tocar nada más: al entrar pondrá su contraseña y su código nuevos.
 
+## La pantalla de la barra y la impresora
+
+El local tiene un terminal **Sunmi T3** (Android, pantalla de 15,6", **sin impresora dentro**) que usa con Epos Now. El panel está
+probado a sus dos tamaños posibles, 1920 y 1280 puntos de ancho, en tablets de 10" y en el móvil, pero **no en el terminal de verdad**.
+Allí hay que mirar, por este orden:
+
+1. **Que deje abrir Chrome** y entrar en la dirección del panel. Puede venir bloqueado por Epos Now: no se intenta saltar el bloqueo;
+   se les pide a ellos que lo permitan, o se pone el panel en una tablet aparte.
+2. En **Ajustes → Este aparato → Datos de este aparato** sale la pantalla, la versión del navegador y por dónde puede imprimir.
+   Con una foto de eso sabemos lo que falta por saber.
+3. Menú de Chrome → «Añadir a pantalla de inicio»: se abre como una aplicación, sin la barra del navegador. También hay «Pantalla completa».
+4. El tamaño de la letra se elige en Ajustes. En automático, a 1920 puntos sale un 25 % más grande.
+
+**Tomar nota:** para quien no pide con su móvil. Sirve en la barra y en el móvil de cada camarero, que entra al panel con **su propia
+cuenta de camarero** (paso 3). El pedido pasa por la misma comprobación que los de los clientes (precios, agotados, horario y frenos) y lleva la
+clave de su mesa. Lo que más se apunta en ese aparato sale primero.
+
+**Tickets:** botón «Ticket» en cada comanda. Es un resumen del pedido, **no una factura**: la factura la hace su caja. Hay que comprar
+una impresora de tickets que entienda **ESC/POS**, de 80 mm. Se elige cómo imprime en Ajustes, y cada aparato puede ir distinto:
+
+| Cómo imprime | Dónde | Imprime sola cada pedido | Notas |
+|---|---|---|---|
+| App **RawBT** | Android (el terminal, tablets, móviles) | No: hay que tocar «Ticket» | Se instala de Google Play y se empareja la impresora en ella (Bluetooth, wifi o USB). La más compatible |
+| **Bluetooth directo** | Chrome en Android, Windows o Mac | Sí | Solo impresoras **BLE**. Tras recargar el panel hay que volver a conectarla |
+| **Emparejada con el ordenador** | Chrome o Edge en ordenador | Sí, y se reconecta sola | Bluetooth normal o USB que se instale como puerto COM |
+| **Ventana de imprimir** | Todos | No | La de salida. Cualquier impresora instalada; pide confirmar cada ticket |
+
+Antes de comprarla: comprobar que el terminal deja instalar RawBT y preguntar a la tienda si es «ESC/POS» y «BLE» (si la quieren sola).
+**Ninguna vía está probada con una impresora real**: `pruebas/tablet.mjs` comprueba lo que sale del panel con una de mentira.
+
 ## Qué protege la base de datos (probado en `pruebas/supabase.mjs`)
 
 - La web (clave anon) solo puede leer la carta y llamar a `crear_pedido` y `ver_pedido` (con el token de su pedido). Los avisos de mesa ya no existen en la base de datos.
@@ -98,6 +130,7 @@ otra vez con una provisional. El permiso va por correo, así que no hay que toca
 | Se va la wifi del local | El panel pone «Sin conexión» y conserva las comandas; al cliente le dice que no se ha enviado | Tomar nota a mano. Al volver, el panel se pone al día solo: no hace falta recargar |
 | Supabase no responde | Lo mismo | Lo mismo; mirar https://status.supabase.com y avisar a ImpactWere |
 | El panel pide entrar otra vez | Un mensaje dice por qué (inactividad, 16 horas, sesión anulada) | Entrar con contraseña y código; los pedidos de las últimas 12 horas siguen ahí |
+| No sale un ticket | Un aviso dice de qué pedido y arriba aparece «Conectar la impresora» | Mirar que esté encendida y con papel, conectar y tocar «Ticket» en esa comanda |
 | Se rompe la tablet | — | Entrar desde cualquier otro ordenador o tablet con la misma cuenta |
 | Se pierde o la roban | — | Quitar el permiso (`delete from public.admins …`) y cambiar la contraseña |
 | Alguien abusa con la foto de un QR | Pedidos falsos de una mesa | Anularlos, cambiar la clave de esa mesa y reimprimir su QR |

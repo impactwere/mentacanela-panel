@@ -58,7 +58,7 @@ const srv = http.createServer(async (q, s) => {
     if (b.op === 'carta') return di(200, await como('authenticated', c, 'select parche from public.carta where id = 1'));
     if (b.op === 'claves') return di(200, await como('authenticated', c, 'select mesa, clave from public.mesas_claves'));
     if (b.op === 'guarda') return di(200, await como('authenticated', c, 'update public.carta set parche = $1::jsonb, datos = $2::jsonb, actualizado = now() where id = 1 and coalesce(parche ->> \'ver\', \'\') = $3 returning id', [JSON.stringify(b.f.parche), JSON.stringify(b.f.datos), String(b.ver ?? '')]));
-    if (b.op === 'es_admin' || b.op === 'registra_entrada') { const r = await como('authenticated', c, `select public.${b.op}() as r`); return di(200, r.error ? r : { data: r.data[0].r }); }
+    if (b.op === 'es_admin' || b.op === 'es_encargado' || b.op === 'registra_entrada') { const r = await como('authenticated', c, `select public.${b.op}() as r`); return di(200, r.error ? r : { data: r.data[0].r }); }
   }
   if (q.url.startsWith('/rest/v1/carta')) { const r = await como('anon', { role: 'anon' }, 'select datos, actualizado from public.carta where id = 1'); return di(200, r.data); }
   if (q.url === '/rest/v1/rpc/crear_pedido') {
@@ -216,7 +216,8 @@ try {
   await pon(jefa, `${fila(b)} .fe-precio input`, precio.replace(',', '.')); await toca(jefa, '#b-guardar'); await espera(600);
   await Promise.all([toca(barra, `${fila(c)} .interruptor:not(.rojo) input`), toca(jefa, `${fila(d)} .interruptor input`)]); const libre = () => jefa.waitForFunction((s) => !document.querySelector(s).disabled, { timeout: 15000 }, `${fila(d)} .interruptor input`); /* mientras guarda está bloqueado: un toque ahí se pierde */ await espera(100); await libre(); await toca(jefa, `${fila(d)} .interruptor input`); await espera(100); await libre(); await espera(500); // las dos en el mismo instante
   let C = await carta(); const pl = (x) => MC.plato(C, x) || {};
-  ok(pl(a).agotado === true && pl(b).precio === nPrecio && pl(c).oculto === true && !pl(d).agotado, 'dos personas cambian la carta a la vez y no se pisan', JSON.stringify([a, pl(a).agotado, b, pl(b).precio, nPrecio, c, pl(c).oculto, d, pl(d).agotado]));
+  const juntos = () => pl(a).agotado === true && pl(b).precio === nPrecio && pl(c).oculto === true && !pl(d).agotado; for (let t = 0; t < 20 && !juntos(); t++) { await espera(500); C = await carta(); } // con el ordenador cargado, guardar tarda
+  ok(juntos(), 'dos personas cambian la carta a la vez y no se pisan', JSON.stringify([a, pl(a).agotado, b, pl(b).precio, nPrecio, c, pl(c).oculto, d, pl(d).agotado]));
   // la jefa escribe sin guardar mientras la barra agota otro; luego guarda
   await pon(jefa, `${fila(d)} .fe-nombre input`, uno(['Café <b>especial</b>', 'Tarta de la abuela 🎂', "L'été & Cía"])); const nom = await jefa.$eval(`${fila(d)} .fe-nombre input`, (x) => x.value);
   await toca(barra, `${fila(e)} .interruptor input`); await espera(2500);

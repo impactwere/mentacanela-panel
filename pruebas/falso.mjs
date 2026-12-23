@@ -19,9 +19,9 @@ export function servidor() { // cada escenario tiene el suyo: así van a la vez 
     if (q.method === 'OPTIONS') { s.writeHead(204, cab); return s.end(); }
     let b = ''; for await (const x of q) b += x; try { b = b ? JSON.parse(b) : {}; } catch { b = {}; }
     E.urls.push(q.url); const di = (c, o) => { s.writeHead(c, cab); s.end(typeof o === 'string' ? o : JSON.stringify(o)); }; const u = new URL(q.url, 'http://x');
-    const guarda = () => { let p = E.pedidos.find((x) => x.id === b.p_id); const repetido = !!p; if (!p) p = E.mete({ id: b.p_id, total: b.p_total, mesa: b.p_mesa }); return { id: p.id, codigo: p.codigo, token: 't', total: p.total, ...(repetido ? { repetido } : {}) }; };
+    const guarda = () => { E.ultimo = b; let p = E.pedidos.find((x) => x.id === b.p_id); const repetido = !!p; if (!p) p = E.mete({ id: b.p_id, total: b.p_total, mesa: b.p_mesa }); return { id: p.id, codigo: p.codigo, token: 't', total: p.total, ...(repetido ? { repetido } : {}) }; };
     if (E.azar && Math.random() < E.azar) { E.falladas = (E.falladas || 0) + 1; E.falla = ['corte', '500', '503', 'html', 'medias', 'guarda-500', 'guarda-html', 'guarda-medias'][Math.floor(Math.random() * 8)]; if (E.falla === 'corte' && u.pathname.endsWith('crear_pedido') && Math.random() < 0.5) guarda(); } else if (E.azar) E.falla = '';
-    if (E.falla) {
+    if (E.falla && (!E.soloEn || u.pathname.endsWith(E.soloEn))) {
       if (E.falla === 'corte') return q.socket.destroy();
       if (E.falla === 'cuelga') return;
       if (E.falla === 'atasca') { s.writeHead(200, { ...cab, 'Content-Length': 500 }); s.write('[{"id":"1","cod'); return; } // empieza a contestar y se queda ahí
@@ -49,8 +49,14 @@ export function servidor() { // cada escenario tiene el suyo: así van a la vez 
     if (/\/verify$/.test(u.pathname)) return b.code === '123456' ? di(200, ses('aal2')) : di(422, { error_code: 'mfa_verification_failed', msg: 'x' });
     if (u.pathname === '/auth/v1/logout') { E.salidas++; E.cierra.push(u.searchParams.get('scope')); s.writeHead(204, cab); return s.end(); }
     if (u.pathname === '/rest/v1/rpc/es_admin') return di(200, E.permiso ? 'true' : 'false');
+    if (u.pathname === '/rest/v1/rpc/es_encargado') return di(200, E.camarero ? 'false' : 'true');
     if (u.pathname === '/rest/v1/rpc/registra_entrada') return di(200, String(E.ajenas));
     if (u.pathname === '/rest/v1/rpc/crear_pedido') return di(200, guarda());
+    if (u.pathname === '/rest/v1/mesas_claves') return di(200, [...Array(12).keys()].map((i) => ({ mesa: String(i + 1), clave: `clave${i + 1}` })).concat({ mesa: 'barra', clave: 'clavebarra' }));
+    if (u.pathname === '/rest/v1/carta' && q.method === 'PATCH') {
+      if (E.antesDeGuardar) await E.antesDeGuardar(); const v = u.searchParams.get('parche->>ver'), hay = (E.parche || {}).ver; if (v !== (hay ? `eq.${hay}` : 'is.null')) return di(200, []);
+      E.parche = b.parche; E.datos = b.datos; return di(200, [{ id: 1 }]);
+    }
     if (u.pathname === '/rest/v1/carta') return di(200, E.datos ? [{ datos: E.datos, parche: E.parche || {} }] : []);
     if (u.pathname === '/rest/v1/pedidos') {
       if (q.method === 'PATCH') { const p = E.pedidos.find((x) => `eq.${x.id}` === u.searchParams.get('id')); Object.assign(p, b); return di(200, [{ id: p.id, estado: p.estado, pagado: p.pagado }]); }

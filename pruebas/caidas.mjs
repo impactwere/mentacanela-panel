@@ -46,6 +46,18 @@ async function confidencial() {
   { const E = await servidor(); E.mete({ creado: new Date(Date.now() - 11.9 * 3600e3).toISOString() }); const p = await panel(E); const a = await p.$$eval('.comanda', (v) => v.length); E.pedidos = []; await p.evaluate(() => { sessionStorage.setItem('mc-panel-fija', '1'); sessionStorage.setItem('salto', String(3600e3)); }); await espera(4000);
     ok(a === 1 && await vista(p) === 'app' && !(await p.content()).includes(NOTA) && await p.evaluate(() => window.MCPanel.pedidos.size) === 0, 'pantalla siempre abierta · los pedidos de más de 12 horas se quitan, con sus notas', JSON.stringify([a, await vista(p)])); await p.browserContext().close(); E.srv.close(); E.srv.closeAllConnections(); }
 }
+/** La jefa escribe un precio justo cuando se juntan los cambios de otra persona: lo que se ve escrito es lo que se guarda. */
+async function aLaVez() {
+  const E = await servidor(); const p = await panel(E); const F = await p.evaluate(() => JSON.parse(JSON.stringify(window.MCPanel.guardada()))); E.datos = F; E.parche = { ver: 1000, platos: {}, nuevos: [] };
+  const [a, b, c] = F.secciones.flatMap((s) => s.platos).filter((x) => !x.agotado && !x.oculto).slice(0, 3).map((x) => x.id); const fila = (id) => `.fila-ed[data-id="${id}"]`;
+  await p.click('[data-pestana="carta"]'); await espera(200);
+  let otra = 0; E.antesDeGuardar = async () => { if (!otra++) { E.parche = { ver: 2000, platos: { [c]: { agotado: true } }, nuevos: [] }; await p.focus(`${fila(b)} .fe-precio input`); } }; // la otra persona, en medio
+  await p.$eval(`${fila(a)} .interruptor input`, (x) => x.click()); await hasta(async () => ((E.parche.platos || {})[a] || {}).agotado === true); await espera(300);
+  await p.$eval(`${fila(b)} .fe-precio input`, (x) => { x.select(); }); await p.keyboard.type('4.35'); await p.$eval(`${fila(b)} .fe-nombre input`, (x) => { x.focus(); x.select(); }); await p.keyboard.type('Nombre nuevo');
+  await p.evaluate(() => document.querySelector('#b-guardar').click()); await hasta(async () => ((E.parche.platos || {})[b] || {}).precio === 4.35); const P = E.parche.platos || {};
+  ok(otra > 1 && (P[a] || {}).agotado === true && (P[c] || {}).agotado === true && (P[b] || {}).precio === 4.35 && P[b].nombre === 'Nombre nuevo' && !p.errores.length, 'carta · el precio y el nombre escritos mientras se juntan los cambios de otra persona se guardan', JSON.stringify([otra, a, P[a], b, P[b], c, P[c], p.errores]));
+  await p.browserContext().close(); E.srv.close(); E.srv.closeAllConnections();
+}
 async function sesion() {
   { const E = await servidor(); const p = await abre(E, `${BASE}/WEB_mentacanela-panel/`, { ancho: 1280, rapido: 15 }); await hasta(async () => await vista(p) === 'entrar'); const cod = async (c) => { await p.$eval('#c-codigo', (e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, c); await espera(500); };
     await p.evaluate((c) => { document.querySelector('#e-correo').value = '  Barra@Ejemplo.ES '; document.querySelector('#e-clave').value = c; const b = document.querySelector('#f-entrar button[type=submit]'); b.click(); b.click(); }, CLAVE); await hasta(async () => await vista(p) === 'codigo');
@@ -98,6 +110,6 @@ async function aMediasCliente() {
   const libre = await hasta(() => p.evaluate(() => !document.querySelector('#pedidoError').hidden && !document.querySelector('#pedidoEnviar').disabled), 25000);
   ok(libre, 'carta · la respuesta del pedido se queda a medias: lo dice y deja volver a enviar (no se queda en «Enviando…»)', await p.$eval('#pedidoEnviar', (b) => b.textContent)); await p.browserContext().close(); E.srv.closeAllConnections(); E.srv.close();
 }
-const TODAS = [carta, sesion, clave, () => panelCaidas(['corte', '500', 'objeto', 'nulo']), () => panelCaidas(['503', 'html', 'vacio']), () => panelCaidas(['cuelga']), confidencial, entradaDoble, aMedias, aMediasCliente]; // SOLO=entradaDoble: una sola
+const TODAS = [carta, sesion, clave, aLaVez, () => panelCaidas(['corte', '500', 'objeto', 'nulo']), () => panelCaidas(['503', 'html', 'vacio']), () => panelCaidas(['cuelga']), confidencial, entradaDoble, aMedias, aMediasCliente]; // SOLO=entradaDoble: una sola
 await Promise.all(TODAS.filter((f) => !process.env.SOLO || f.name === process.env.SOLO).map((f) => f().catch((e) => { cuenta.mal++; console.log(`  ✗ ${e.stack}`); })));
 console.log(`${cuenta.bien} bien, ${cuenta.mal} mal`); nav.process()?.kill(); process.exit(cuenta.mal ? 1 : 0);

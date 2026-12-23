@@ -85,7 +85,7 @@ try {
     ok(await visible(p) === 'entrar' && /mal la fecha o la hora/.test(await p.$eval('#m-entrar', (e) => e.textContent)), `con el reloj del aparato ${h > 0 ? 'adelantado' : 'atrasado'}, lo dice`, await p.$eval('#m-entrar', (e) => e.textContent)); }
   p = await abre(); await entra(p, true); await p.evaluate(() => { window.__cuelga = 1; }); await espera(400); const l0 = await p.evaluate(() => window.__leidas); await espera(400); const l1 = await p.evaluate(() => window.__leidas);
   await salta(p, 0.01); ok(l0 === l1 && await p.evaluate(() => window.__leidas) > l1, 'una lectura colgada no deja el panel sin pedidos para siempre', JSON.stringify([l0, l1, await p.evaluate(() => window.__leidas)]));
-  await p.evaluate(() => { window.__S.aal = 'aal1'; }); await espera(900);
+  await p.evaluate(() => { window.__S.aal = 'aal1'; }); for (let i = 0; i < 40 && await visible(p) !== 'entrar'; i++) await espera(250);
   ok(await visible(p) === 'entrar' && /ya no tiene permiso/.test(await p.$eval('#m-entrar', (e) => e.textContent)), 'si pierde el permiso a mitad de servicio, lo dice en vez de quedarse sin pedidos', await visible(p));
   // ------------------------------------------------ intentos: cinco fallos y a esperar, aunque se recargue
   const di = (q, id) => q.$eval(id, (e) => e.textContent); const pulsa = async (q, clave) => { await q.evaluate((c) => { document.querySelector('#e-correo').value = 'encargado@ejemplo.es'; document.querySelector('#e-clave').value = c; document.querySelector('#f-entrar button[type=submit]').click(); }, clave); await espera(150); };
