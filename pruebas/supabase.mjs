@@ -34,6 +34,7 @@ await db.exec(instalar); // se puede ejecutar dos veces
 ok(true, 'instalar.sql se ejecuta (y otra vez encima) sin errores');
 await db.exec(fs.readFileSync(path.join(RAIZ, 'supabase/carta-inicial.sql'), 'utf8'));
 await db.exec("insert into public.admins (email) values ('encargado@ejemplo.es')");
+const K = Object.fromEntries((await db.query('select mesa, clave from public.mesas_claves')).rows.map((x) => [x.mesa, x.clave])); // las claves de los QR
 
 async function como(rol, claims, sql, params = []) {
   await db.exec('reset role');
@@ -44,7 +45,7 @@ async function como(rol, claims, sql, params = []) {
 const totp = (horas) => [{ method: 'password', timestamp: Math.floor(Date.now() / 1000 - horas * 3600) }, { method: 'totp', timestamp: Math.floor(Date.now() / 1000 - horas * 3600) }];
 const anon = (sql, p) => como('anon', { role: 'anon' }, sql, p);
 const admin = (sql, p) => como('authenticated', { role: 'authenticated', email: 'encargado@ejemplo.es', aal: 'aal2', amr: totp(1) }, sql, p);
-const pide = (mesa, pago, lineas, nota = '') => anon('select public.crear_pedido($1, $2, $3, $4::jsonb) as r', [mesa, pago, nota, JSON.stringify(lineas)]);
+const pide = (mesa, pago, lineas, nota = '', clave = K[mesa] || null) => anon('select public.crear_pedido($1, $2, $3, $4::jsonb, p_clave => $5) as r', [mesa, pago, nota, JSON.stringify(lineas), clave]);
 const cafeLeche = (MC.grupo(F, 'tipo-cafe').items.find((i) => /leche/.test(i.id)) || MC.grupo(F, 'tipo-cafe').items[0]).id;
 
 const horario = (tramos) => db.query("update public.carta set datos = jsonb_set(datos, '{horario}', $1::jsonb)", [JSON.stringify(Array.from({ length: 7 }, (_, i) => ({ dia: String(i), tramos })))]);
@@ -74,11 +75,23 @@ r = await pide('4', 'efectivo', [{ id: 'no-existe', cant: 1 }]); ok(r.error && /
 r = await pide('4', 'efectivo', [{ id: 'red-velvet', cant: 50 }]); ok(r.error && /Cantidad/.test(r.error), 'cantidad 50: rechazada');
 r = await pide('4', 'efectivo', []); ok(r.error, 'pedido vacío: rechazado');
 
-{ const id = '11111111-2222-4333-8444-555555555555'; const env = (total, i = id) => anon('select public.crear_pedido($1, $2, $3, $4::jsonb, $5::uuid, $6::numeric) as r', ['7', 'efectivo', '', JSON.stringify([{ id: 'red-velvet', cant: 1 }]), i, total]);
+{ const id = '11111111-2222-4333-8444-555555555555'; const env = (total, i = id) => anon('select public.crear_pedido($1, $2, $3, $4::jsonb, $5::uuid, $6::numeric, $7) as r', ['7', 'efectivo', '', JSON.stringify([{ id: 'red-velvet', cant: 1 }]), i, total, K['7']]);
   const pr = MC.plato(F, 'red-velvet').precio; const a = await env(pr), b = await env(pr);
   ok(!a.error && b.filas?.[0]?.r.codigo === a.filas[0].r.codigo && b.filas[0].r.repetido === true && (await db.query('select count(*)::int as n from public.pedidos where id = $1::uuid', [id])).rows[0].n === 1, 'reintentar el mismo envío no duplica el pedido', a.error);
   const c = await env(pr - 1, '11111111-2222-4333-8444-555555555556'); ok(c.error && /precios han cambiado/.test(c.error), 'si el cliente veía otro precio, se le avisa antes de aceptar', c.error);
   await db.query('delete from public.pedidos where id = $1::uuid', [id]); }
+
+console.log('Clave del QR de cada mesa:');
+{ const uno = [{ id: 'red-velvet', cant: 1 }], n = async () => (await db.query('select count(*)::int as n from public.pedidos')).rows[0].n; const antes = await n();
+  for (const [t, m, c] of [['sin clave', '4', ''], ['con la clave de otra mesa', '4', K['5']], ['con una clave inventada', '4', 'a'.repeat(32)], ['en la barra sin clave', 'barra', '']]) { r = await pide(m, 'efectivo', uno, '', c); ok(r.error && /escanea el QR/.test(r.error), `${t}: rechazado`, r.error); }
+  r = await anon("select public.crear_pedido('4', 'efectivo', '', $1::jsonb) as r", [JSON.stringify(uno)]); ok(r.error && /escanea el QR/.test(r.error) && await n() === antes, 'pidiendo como antes, sin mandar la clave, tampoco entra', r.error);
+  ok(Object.keys(K).length === 81 && new Set(Object.values(K)).size === 81, 'las 80 mesas y la barra tienen cada una la suya');
+  r = await anon('select * from public.mesas_claves'); ok(r.error && /permission denied/.test(r.error), 'un cliente no puede leer las claves');
+  r = await como('authenticated', { role: 'authenticated', email: 'encargado@ejemplo.es', aal: 'aal1' }, 'select * from public.mesas_claves'); ok(!r.error && !r.filas.length, 'ni una cuenta sin el código de 6 cifras');
+  r = await admin('select * from public.mesas_claves'); ok(r.filas?.length === 81, 'el panel sí, para imprimir los QR');
+  r = await admin("update public.mesas_claves set clave = repeat('a', 32)"); ok(r.error && /permission denied/.test(r.error), 'pero no puede cambiarlas');
+  await db.exec(instalar); ok((await db.query("select clave from public.mesas_claves where mesa = '4'")).rows[0].clave === K['4'], 'reinstalar no cambia las claves: los QR impresos siguen valiendo');
+  await db.exec("update public.mesas_claves set clave = default where mesa = '10'"); r = await pide('10', 'efectivo', uno); ok(r.error && /escanea el QR/.test(r.error), 'al cambiar la clave de una mesa, su QR viejo deja de valer', r.error); }
 
 console.log('Permisos:');
 r = await anon('select * from public.pedidos'); ok(r.error && /permission denied/.test(r.error), 'anon no puede leer pedidos');

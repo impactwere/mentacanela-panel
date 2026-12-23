@@ -14,7 +14,7 @@ const srv = http.createServer(async (q, s) => {
   let b = ''; for await (const x of q) b += x;
   if (q.url.startsWith('/rest/v1/carta')) { s.writeHead(200, cab); return s.end(JSON.stringify(datos ? [{ datos }] : [])); }
   b = JSON.parse(b); const repetido = bd.has(b.p_id);
-  if (!repetido) bd.set(b.p_id, { id: b.p_id, codigo: `AAA${String(bd.size + 1).padStart(2, '3')}`, token: 't', total: b.p_total, lineas: b.p_lineas });
+  if (!repetido) bd.set(b.p_id, { id: b.p_id, codigo: `AAA${String(bd.size + 1).padStart(2, '3')}`, token: 't', total: b.p_total, lineas: b.p_lineas, clave: b.p_clave });
   if (pierde > 0) { pierde--; return q.socket.destroy(); }
   if (tarda) await espera(tarda);
   const x = bd.get(b.p_id); s.writeHead(200, cab); s.end(JSON.stringify({ id: x.id, codigo: x.codigo, token: x.token, total: x.total, ...(repetido ? { repetido: true } : {}) }));
@@ -30,7 +30,7 @@ async function abre(ctx, antes = null, ...a) {
   p.on('pageerror', (e) => p.errores.push(String(e.message || e)));
   await p.evaluateOnNewDocument((t) => { let mc; Object.defineProperty(window, 'MC', { configurable: true, get: () => mc, set: (v) => { mc = v; v.fijaReloj(t); } }); }, Date.parse('2026-12-16T09:00:00Z'));
   if (antes) await p.evaluateOnNewDocument(antes, ...a);
-  await p.goto(`${WEB}?mesa=4`, { waitUntil: 'load' }); await espera(400); return p;
+  await p.goto(`${WEB}?mesa=4#k=${'a'.repeat(32)}`, { waitUntil: 'load' }); await espera(400); return p;
 }
 const simples = (p) => p.evaluate(() => window.MC.platos(window.MCWeb.F()).filter((x) => !(x.grupos || []).length && !x.agotado && !x.oculto).slice(0, 3).map((x) => x.id));
 const mete = (p, id, n = 1) => p.evaluate((i, k) => window.MCWeb.anadeLinea ? window.MCWeb.anadeLinea({ id: i, cant: k, sel: {}, nota: '' }) : null, id, n);
@@ -78,6 +78,14 @@ try {
     ok(r.every(Boolean), 'con la letra al doble se llega al botón de enviar', JSON.stringify(r)); if (process.env.FOTO) await p.screenshot({ path: process.env.FOTO }); await c.close(); }
   { const c = await nuevo(); const mira = async (min) => { const p = await abre(c, (m) => localStorage.setItem('mc-intento', JSON.stringify({ id: 'x', codigo: 'A1', firma: '', nota: 'alergia inventada', ts: Date.now() - m * 60e3 })), min); const v = await p.evaluate(() => localStorage.getItem('mc-intento')); await p.close(); return v; };
     const viejo = await mira(16), reciente = await mira(2); ok(!/alergia/.test(viejo) && /alergia/.test(reciente), 'un envío fallido de hace más de 15 minutos se borra del móvil, con sus notas', JSON.stringify([viejo, reciente])); await c.close(); }
+  { bd.clear(); const c = await nuevo(); const p = await abre(c); const A = 'a'.repeat(32), B = 'b'.repeat(32); const mesa = () => p.$eval('#mesaNum', (e) => e.textContent); const [a] = await simples(p); await mete(p, a);
+    const u1 = p.url(); await p.reload({ waitUntil: 'load' }); await espera(400); await envia(p); await espera(600);
+    ok(!/#k=/.test(u1) && [...bd.values()][0]?.clave === A, 'la clave del QR no se queda en la dirección y sigue valiendo al recargar', JSON.stringify([u1, [...bd.values()]]));
+    await p.evaluate(() => document.querySelector('#confirmacion').close()); await p.evaluate((k) => { location.hash = `k=${k}`; }, B); await espera(300); await mete(p, a); await envia(p); await espera(600);
+    ok([...bd.values()][1]?.clave === B && !/#k=/.test(p.url()) && await mesa() === 'Mesa 4', 'escanear otra vez en la misma pestaña coge la clave nueva', JSON.stringify([...bd.values()].map((x) => x.clave)));
+    await p.evaluate(() => document.querySelector('#confirmacion').close()); await p.goto(`${WEB}?mesa=7`, { waitUntil: 'load' }); await espera(400); await mete(p, a); await envia(p); await espera(400); const e = await est(p);
+    if (process.env.FOTO) await p.screenshot({ path: process.env.FOTO });
+    ok(bd.size === 2 && /escanea el QR/.test(e.err) && e.carro === 1 && await p.$eval('#mesaElegir', (x) => x.hidden), 'escribir otra mesa a mano no vale: pide el QR y no se pierde lo elegido', JSON.stringify(e)); await c.close(); }
   { bd.clear(); const c = await nuevo(); const p = await abre(c); const traduce = () => p.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); const v = []; while (w.nextNode()) if (w.currentNode.textContent.trim() && !/SCRIPT|STYLE|OPTION|TEXTAREA/.test(w.currentNode.parentNode.nodeName)) v.push(w.currentNode); for (const n of v) { const f = document.createElement('font'); const g = document.createElement('font'); g.textContent = `${n.textContent}·`; f.append(g); n.replaceWith(f); } });
     await traduce(); const [a, b] = await simples(p); await mete(p, a); await traduce(); await mete(p, b); await p.evaluate(() => window.MCWeb.abrePedido()); await traduce(); await envia(p); await espera(600); const e = await est(p);
     ok(e.conf && bd.size === 1 && !p.errores.length, 'con la página traducida por el navegador se puede pedir', JSON.stringify([e, bd.size, p.errores[0]])); await c.close(); }

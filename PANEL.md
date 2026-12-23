@@ -20,7 +20,9 @@ Para el local de verdad:
 6. La primera vez que el encargado entre, el panel le enseña un QR para Google/Microsoft Authenticator. Después, cada entrada
    pide contraseña + código de 6 cifras. Sin el código (aal2), la base de datos no le deja ver ni tocar nada.
    Hacer ese primer alta **en persona**, nada más crear la cuenta: hasta entonces solo la protege la contraseña.
-7. Cambiar `privacidad.html` de los dos por la del local (borrador en `Proyectos/MentaCanela/Contrato_y_documentación/`).
+7. **Imprimir los QR desde el panel** («Mesas y QR») después de instalar: cada uno lleva la clave de su mesa y sin ella no se puede
+   pedir. Los QR de la demo no valen para la versión real.
+8. Cambiar `privacidad.html` de los dos por la del local (borrador en `Proyectos/MentaCanela/Contrato_y_documentación/`).
 
 **Perder el móvil o dejar de trabajar allí:** quitar el acceso es inmediato con `delete from public.admins where email = '…';`.
 Para un móvil nuevo: comprobar por teléfono que es esa persona y borrar su factor en Authentication → Users.
@@ -31,6 +33,9 @@ Para un móvil nuevo: comprobar por teléfono que es esa persona y borrar su fac
 - `crear_pedido` recalcula cada precio con la carta guardada: opciones obligatorias, máximos, suplementos, agotados, ocultos,
   desayunos hasta su hora, mesas que existen. El total que mande el móvil no se usa.
 - Cerrado según el horario del panel: no entra ningún pedido (por eso el horario tiene que estar confirmado antes de abrir).
+- Clave por mesa (`mesas_claves`): el QR es `?mesa=4#k=…` y sin la clave de esa mesa no entra el pedido, así que no se puede pedir
+  desde casa cambiando el número. Solo la lee el panel. Si alguien fotografía un QR y abusa, se cambia la clave en Supabase y se
+  imprime otra vez el de esa mesa: `update public.mesas_claves set clave = default where mesa = '4';`
 - Un reintento del mismo pedido no lo duplica (`p_id`), y si el precio ha cambiado mientras elegía se le avisa (`p_total`).
 - Frenos: 15 pedidos por mesa cada 10 minutos (60 en la barra, que la comparten todos), 60 por minuto en total.
 - El panel solo puede cambiar `estado` y `pagado` de un pedido (no precios ni líneas).

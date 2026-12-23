@@ -20,6 +20,7 @@ await db.exec(`set client_min_messages = error; drop schema if exists public cas
 for (const f of ['instalar.sql', 'carta-inicial.sql']) await db.exec(fs.readFileSync(path.join(RAIZ, 'supabase', f), 'utf8'));
 await db.query("update public.carta set datos = jsonb_set(datos, '{horario}', $1::jsonb)", [JSON.stringify(Array.from({ length: 7 }, () => ({ tramos: [['00:00', '00:00']] })))]);
 await db.exec("insert into public.admins (email) values ('jefa@ejemplo.es')");
+const K = Object.fromEntries((await db.query('select mesa, clave from public.mesas_claves')).rows.map((x) => [x.mesa, x.clave])); // las claves de los QR
 const como = async (rol, claims, sql, ps = []) => { await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify(claims)]); await db.exec(`set role ${rol}`); try { return { filas: (await db.query(sql, ps)).rows }; } catch (e) { return { error: e.message }; } finally { await db.exec('reset role'); } };
 
 console.log('Permisos exactos (nada de más):');
@@ -28,13 +29,13 @@ ok(await fun('anon') === 'crear_pedido,ver_pedido', 'sin cuenta solo se puede pe
 ok(await fun('authenticated') === 'crear_pedido,es_admin,registra_entrada,ver_pedido', 'con cuenta, además, solo entrar', await fun('authenticated'));
 const tab = (rol) => db.query(`select c.relname || ':' || string_agg(p, '+' order by p) as t from pg_class c join pg_namespace n on n.oid = c.relnamespace, unnest(array['select', 'insert', 'update', 'delete', 'truncate']) p where n.nspname = 'public' and c.relkind = 'r' and has_table_privilege('${rol}', c.oid, p) group by c.relname order by 1`).then((r) => r.rows.map((x) => x.t).join());
 ok(await tab('anon') === 'carta:select', 'sin cuenta solo se lee la carta', await tab('anon'));
-ok(await tab('authenticated') === 'carta:select+update,carta_historial:select,pedidos:select,registro:select', 'con cuenta: leer y cambiar la carta; en pedidos, solo dos columnas', await tab('authenticated'));
+ok(await tab('authenticated') === 'carta:select+update,carta_historial:select,mesas_claves:select,pedidos:select,registro:select', 'con cuenta: leer y cambiar la carta; en pedidos, solo dos columnas', await tab('authenticated'));
 let r = (await db.query("select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where nspname = 'public' and relkind = 'r' and not relrowsecurity")).rows; ok(!r.length, 'todas las tablas tienen RLS', JSON.stringify(r));
 r = (await db.query("select proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where nspname = 'public' and prosecdef and not coalesce(array_to_string(proconfig, ','), '') like '%search_path%'")).rows; ok(!r.length, 'las funciones con permisos propios fijan su search_path', JSON.stringify(r));
 
 console.log('Suplantaciones:');
 const seg = Math.floor(Date.now() / 1000), totp = [{ method: 'totp', timestamp: seg }];
-const p0 = (await como('anon', { role: 'anon' }, "select public.crear_pedido('3', 'efectivo', '', '[{\"id\":\"red-velvet\",\"cant\":1}]') as r")).filas[0].r;
+const p0 = (await como('anon', { role: 'anon' }, "select public.crear_pedido('3', 'efectivo', '', '[{\"id\":\"red-velvet\",\"cant\":1}]', p_clave => $1) as r", [K['3']])).filas[0].r;
 for (const [t, c] of Object.entries({ 'sin cuenta': {}, 'solo contraseña': { email: 'jefa@ejemplo.es', aal: 'aal1', amr: [{ method: 'password', timestamp: seg }] }, 'aal2 sin código': { email: 'jefa@ejemplo.es', aal: 'aal2' }, 'código caducado': { email: 'jefa@ejemplo.es', aal: 'aal2', amr: [{ method: 'totp', timestamp: seg - 17 * 3600 }] },
   'otro correo': { email: 'otra@ejemplo.es', aal: 'aal2', amr: totp }, 'correo en metadatos': { email: 'otra@ejemplo.es', user_metadata: { email: 'jefa@ejemplo.es', admin: true }, aal: 'aal2', amr: totp }, 'comodín': { email: '%', aal: 'aal2', amr: totp }, 'espacios': { email: ' jefa@ejemplo.es', aal: 'aal2', amr: totp }, 'amr raro': { email: 'jefa@ejemplo.es', aal: 'aal2', amr: 'totp' }, 'amr de textos': { email: 'jefa@ejemplo.es', aal: 'aal2', amr: ['totp'] } })) {
   const a = await como('authenticated', { role: 'authenticated', ...c }, 'select count(*)::int as n from public.pedidos'), b = await como('authenticated', { role: 'authenticated', ...c }, "update public.carta set datos = '{}'::jsonb where id = 1 returning id"), d = await como('authenticated', { role: 'authenticated', ...c }, "update public.pedidos set pagado = true returning id");
@@ -51,7 +52,7 @@ const hora = MC.ahora();
 for (let k = 0; k < N; k++) {
   if (k % 10 === 0) await db.exec('delete from public.pedidos');
   const ls = quiza(95) ? Array.from({ length: 1 + azar(4) }, linea) : basura(); const mesa = quiza(85) ? String(1 + azar(12)) : String(basura()); const t0 = Date.now();
-  let x; try { x = await como('anon', { role: 'anon' }, 'select public.crear_pedido($1, $2, $3, $4::jsonb) as r', [mesa, quiza(90) ? 'efectivo' : String(basura()), quiza(80) ? '' : String(basura()), JSON.stringify(ls)]); } catch (e) { x = { error: e.message }; }
+  let x; try { x = await como('anon', { role: 'anon' }, 'select public.crear_pedido($1, $2, $3, $4::jsonb, p_clave => $5) as r', [mesa, quiza(90) ? 'efectivo' : String(basura()), quiza(80) ? '' : String(basura()), JSON.stringify(ls), K[mesa.replace(/^0(?=[1-9]$)/, '')] || null]); } catch (e) { x = { error: e.message }; }
   lento = Math.max(lento, Date.now() - t0);
   if (x.error) { if (!/Mesa no válida|Forma de pago|Pedido vacío|nota es demasiado|Demasiados pedidos|Cantidad no válida|Nota demasiado|ya no está en la carta|no está disponible|se sirven hasta|elige|pago con el móvil/.test(x.error)) internos.set(x.error.slice(0, 90), JSON.stringify([mesa, ls]).slice(0, 250)); continue; }
   entran++; const g = (await db.query('select * from public.pedidos where id = $1::uuid', [x.filas[0].r.id])).rows[0];
@@ -62,9 +63,9 @@ ok(!internos.size, 'los demás se rechazan con un mensaje claro, sin errores int
 ok(lento < 1500, `ninguno atasca la base de datos (el más lento, ${lento} ms)`);
 await db.exec('delete from public.pedidos');
 for (const [t, ls, nota] of [['40 líneas con 20.000 opciones cada una', Array.from({ length: 40 }, () => ({ id: 'gofre', cant: 1, sel: { 'ingredientes-2': Array.from({ length: 20000 }, (_, i) => `x${i}`) } })), ''], ['un producto con 5 MB dentro', [{ id: 'red-velvet', cant: 1, x: 'x'.repeat(5e6) }], '']]) {
-  const t0 = Date.now(); const x = await como('anon', { role: 'anon' }, "select public.crear_pedido('4', 'efectivo', $1, $2::jsonb) as r", [nota, JSON.stringify(ls)]); ok(x.error && Date.now() - t0 < 1500, `${t}: se rechaza rápido (${Date.now() - t0} ms)`, x.error || 'aceptado'); }
-r = await como('anon', { role: 'anon' }, "select public.crear_pedido('04', 'efectivo', '', '[{\"id\":\"red-velvet\",\"cant\":1}]') as r"); ok((await db.query('select mesa from public.pedidos')).rows.every((x) => x.mesa === '4'), 'la mesa «04» cuenta como la 4');
-ok((await db.query("select count(*)::int as n from pg_tables where schemaname = 'public'")).rows[0].n === 5, 'la base de datos sigue entera');
+  const t0 = Date.now(); const x = await como('anon', { role: 'anon' }, "select public.crear_pedido('4', 'efectivo', $1, $2::jsonb, p_clave => $3) as r", [nota, JSON.stringify(ls), K['4']]); ok(x.error && Date.now() - t0 < 1500, `${t}: se rechaza rápido (${Date.now() - t0} ms)`, x.error || 'aceptado'); }
+r = await como('anon', { role: 'anon' }, "select public.crear_pedido('04', 'efectivo', '', '[{\"id\":\"red-velvet\",\"cant\":1}]', p_clave => $1) as r", [K['4']]); ok(!r.error && (await db.query('select mesa from public.pedidos')).rows.every((x) => x.mesa === '4'), 'la mesa «04» cuenta como la 4');
+ok((await db.query("select count(*)::int as n from pg_tables where schemaname = 'public'")).rows[0].n === 6, 'la base de datos sigue entera');
 r = await como('anon', { role: 'anon' }, 'select public.ver_pedido($1::uuid, $2::uuid) as v', [p0.id, '00000000-0000-0000-0000-000000000000']); ok(r.filas?.[0]?.v === null, 'con la clave a cero no se ve un pedido ajeno');
 
 console.log('Horarios: la base de datos y la web dicen lo mismo:');
@@ -81,7 +82,7 @@ console.log('Horarios: la base de datos y la web dicen lo mismo:');
 if (process.env.PGPUERTO) { // hace falta un PostgreSQL de verdad: PGlite solo tiene una conexión
   console.log('A la vez, con 30 conexiones:');
   const cs = []; for (let k = 0; k < 30; k++) { const c = new PGlite({ extensions: { pgcrypto } }); await c.query("select set_config('request.jwt.claims', '{}', false)"); await c.exec('set role anon'); cs.push(c); }
-  const pide = (c, mesa, id) => c.query("select public.crear_pedido($1, 'efectivo', '', '[{\"id\":\"red-velvet\",\"cant\":1}]', $2::uuid) as r", [mesa, id]).then((x) => x.rows[0].r, (e) => ({ error: e.message }));
+  const pide = (c, mesa, id) => c.query("select public.crear_pedido($1, 'efectivo', '', '[{\"id\":\"red-velvet\",\"cant\":1}]', $2::uuid, p_clave => $3) as r", [mesa, id, K[mesa]]).then((x) => x.rows[0].r, (e) => ({ error: e.message }));
   await db.exec('delete from public.pedidos'); const id = '11111111-1111-4111-8111-111111111111';
   let v = await Promise.all(cs.map((c) => pide(c, '5', id))); let t = (await db.query('select count(*)::int as n from public.pedidos')).rows[0].n;
   ok(t === 1 && v.every((x) => x.id === id && x.codigo === v[0].codigo), 'el mismo pedido enviado 30 veces a la vez: uno solo y nadie ve un error', JSON.stringify([t, v.filter((x) => x.error).slice(0, 1)]));

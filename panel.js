@@ -71,6 +71,7 @@
       async cargarParche() { const { data, error } = await sb.from('carta').select('parche').eq('id', 1).maybeSingle(); if (error) throw error; return data ? data.parche : null; },
       // Solo escribe si la carta sigue siendo la que se leyó (versión «leida»): si otra persona se ha adelantado, no toca nada y se reintenta.
       async publicarParche(parche, leida) { parche.ver = Math.max(Date.now(), (Number(leida) || 0) + 1); const datos = MC.aplicaParche(F0, parche); const q = sb.from('carta').update({ parche, datos, actualizado: new Date().toISOString() }).eq('id', 1); const { data, error } = await (leida ? q.eq('parche->>ver', String(leida)) : q.is('parche->>ver', null)).select('id'); if (error) throw error; return data && data.length ? { ok: true, todos: true } : { conflicto: true }; },
+      async claves() { const { data, error } = await sb.from('mesas_claves').select('mesa, clave'); if (error) throw error; return Object.fromEntries((data || []).map((x) => [x.mesa, x.clave])); },
       probar: null,
       sinRed: () => caido,
     };
@@ -184,7 +185,7 @@
     fuente = f; ver('app');
     $('#demoAviso').hidden = modo !== 'local';
     if (cfg.modo === 'red') $('#demoAviso').textContent = 'Demo con el móvil · Usa datos de prueba. Abre «Probar con el móvil», escanea el QR de una mesa y pide desde el móvil.';
-    $('#b-probar').hidden = !fuente.probar;
+    $('#b-probar').hidden = !fuente.probar; $('[data-pestana="movil"]').hidden = modo === 'supabase'; // esa pestaña es de la demo
     pantallaEncendida();
     try { const p = await fuente.cargarParche(); if (p) { const C = MC.aplicaParche(F0, p); if (MC.cartaValida(C)) { guardada = C; sincronizado = parcheDe(C); verActual = p.ver || 0; apuntaVersion(p); } } } catch (_) { toast('No se ha podido leer la carta guardada: se usa la de la ficha.', true); }
     borrador = copia(guardada);
@@ -638,22 +639,31 @@
 
   // ================================================================ QR de las mesas
   function svgQR(texto) { const q = window.qrcode(0, 'M'); q.addData(texto); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
-  function pintaQRs() {
-    const c = $('#qrs'); c.innerHTML = '';
-    if (!window.qrcode) { c.textContent = 'No se ha podido cargar el generador de QR.'; return; }
+  // En la versión real cada QR lleva la clave de su mesa. Se piden cada vez: un QR con una clave vieja no serviría. Devuelve si han salido todos.
+  async function pintaQRs() {
+    const c = $('#qrs');
+    if (!window.qrcode) { c.textContent = 'No se ha podido cargar el generador de QR.'; return false; }
+    let claves = null;
+    if (fuente && fuente.claves) {
+      try { claves = await fuente.claves(); } catch (_) { claves = {}; }
+      if (!claves.barra || [...Array(guardada.mesas).keys()].some((i) => !claves[i + 1])) { c.textContent = 'No se han podido leer las claves de las mesas. Revisa la conexión y vuelve a abrir esta pestaña.'; return false; }
+    }
+    c.innerHTML = '';
     const logo = $('[data-logo]') ? $('[data-logo]').innerHTML : '';
     const mesas = [...Array(guardada.mesas).keys()].map((i) => i + 1).concat(['barra']);
     for (const m of mesas) {
-      const url = `${WEB}?mesa=${m}`;
+      const url = `${WEB}?mesa=${m}${claves ? `#k=${claves[m]}` : ''}`;
       const t = el('div', 'qr-tarjeta');
       const lg = el('div', 'logo'); lg.innerHTML = logo; // mismo SVG del propio sitio
       const q = el('div', 'qr-cod'); q.innerHTML = svgQR(url); // SVG generado aquí a partir de la URL
       const s = q.querySelector('svg'); if (s) { s.setAttribute('role', 'img'); s.setAttribute('aria-label', `Código QR de la ${m === 'barra' ? 'barra' : `mesa ${m}`}`); }
-      t.append(lg, q, el('p', 'qr-mesa', m === 'barra' ? 'Barra' : `Mesa ${m}`), el('p', 'qr-txt', 'Escanea para ver la carta y pedir desde aquí'), el('p', 'qr-url', url));
+      t.append(lg, q, el('p', 'qr-mesa', m === 'barra' ? 'Barra' : `Mesa ${m}`), el('p', 'qr-txt', 'Escanea para ver la carta y pedir desde aquí'));
+      if (!claves) t.append(el('p', 'qr-url', url)); // la clave no se escribe debajo
       c.append(t);
     }
+    return true;
   }
-  $('#b-imprimir').addEventListener('click', () => { pintaQRs(); window.print(); });
+  $('#b-imprimir').addEventListener('click', async () => { if (await pintaQRs()) window.print(); else toast('No se han podido preparar los QR. Prueba otra vez.', true); });
 
   // ================================================================ probar con el móvil: una mesa, su QR en grande
   const enRed = cfg.modo === 'red';

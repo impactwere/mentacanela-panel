@@ -132,6 +132,20 @@ language sql immutable as $$
   select p_mesa = 'barra' or (p_mesa ~ '^[0-9]{1,2}$' and p_mesa::int between 1 and coalesce((p_datos ->> 'mesas')::int, 0));
 $$;
 
+-- La clave del QR de cada mesa: sin ella no entra un pedido, así que hay que estar delante del QR (nadie pide desde casa).
+-- Solo la lee el panel, para imprimir los QR. Volver a ejecutar este archivo no cambia las claves (los QR impresos siguen valiendo).
+-- Cambiar la de una mesa (el QR impreso deja de valer): update public.mesas_claves set clave = default where mesa = '4';
+create table if not exists public.mesas_claves (
+  mesa text primary key,
+  clave text not null default replace(gen_random_uuid()::text, '-', '') check (char_length(clave) >= 32)
+);
+alter table public.mesas_claves enable row level security;
+revoke all on public.mesas_claves from anon, authenticated;
+grant select on public.mesas_claves to authenticated;
+drop policy if exists mesas_claves_leer on public.mesas_claves;
+create policy mesas_claves_leer on public.mesas_claves for select to authenticated using (public.es_admin());
+insert into public.mesas_claves (mesa) select g::text from generate_series(1, 80) g union all select 'barra' on conflict (mesa) do nothing;
+
 -- ¿Está abierto? Mismo cálculo que MC.estado (nucleo.js), con los tramos que cruzan la medianoche.
 create or replace function public.local_abierto(d jsonb, en timestamptz default now()) returns boolean
 language plpgsql stable set search_path = public as $$
@@ -154,8 +168,10 @@ end $$;
 -- ------------------------------------------------------------------ crear un pedido (lo llama la web con la clave anon)
 -- p_id lo inventa el móvil: si reintenta porque se perdió la respuesta, se devuelve el mismo pedido y no se duplica.
 -- p_total es lo que ha visto el cliente: si los precios han cambiado mientras elegía, se le dice antes de aceptar.
+-- p_clave es la del QR de la mesa. Las versiones anteriores, sin clave, se quitan: si no, se podría seguir pidiendo por ellas.
 drop function if exists public.crear_pedido(text, text, text, jsonb);
-create or replace function public.crear_pedido(p_mesa text, p_pago text, p_nota text, p_lineas jsonb, p_id uuid default null, p_total numeric default null) returns jsonb
+drop function if exists public.crear_pedido(text, text, text, jsonb, uuid, numeric);
+create or replace function public.crear_pedido(p_mesa text, p_pago text, p_nota text, p_lineas jsonb, p_id uuid default null, p_total numeric default null, p_clave text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
   d jsonb; l jsonb; sec jsonb; pl jsonb; g jsonb; gid text; it jsonb;
@@ -174,6 +190,7 @@ begin
   if not public.local_abierto(d) then raise exception 'Ahora mismo estamos cerrados'; end if;
   if not public.mesa_valida(coalesce(p_mesa, ''), d) then raise exception 'Mesa no válida'; end if;
   if p_mesa <> 'barra' then p_mesa := p_mesa::int::text; end if; -- «01» es la mesa 1 (si no, se saltaría el freno por mesa)
+  if not exists (select 1 from public.mesas_claves where mesa = p_mesa and clave = p_clave) then raise exception 'Para pedir, escanea el QR de tu mesa'; end if;
   if p_pago not in ('efectivo', 'movil') or coalesce((d -> 'pagos' ->> p_pago)::boolean, false) is not true then raise exception 'Forma de pago no disponible'; end if;
   if p_pago = 'movil' then raise exception 'El pago con el móvil aún no está activo'; end if; -- se activa con la pasarela (Redsys)
   if jsonb_typeof(p_lineas) <> 'array' or jsonb_array_length(p_lineas) not between 1 and 40 then raise exception 'Pedido vacío o demasiado largo'; end if;
@@ -243,9 +260,9 @@ language sql stable security definer set search_path = public as $$
   select jsonb_build_object('estado', estado, 'pagado', pagado) from public.pedidos where id = p_id and token = p_token;
 $$;
 
-revoke all on function public.crear_pedido(text, text, text, jsonb, uuid, numeric), public.ver_pedido(uuid, uuid), public.mesa_valida(text, jsonb), public.local_abierto(jsonb, timestamptz) from public, anon, authenticated;
+revoke all on function public.crear_pedido(text, text, text, jsonb, uuid, numeric, text), public.ver_pedido(uuid, uuid), public.mesa_valida(text, jsonb), public.local_abierto(jsonb, timestamptz) from public, anon, authenticated;
 revoke all on function public.carta_guarda_historial(), public.registra_pedido(), public.registra_admins() from public, anon, authenticated;
-grant execute on function public.crear_pedido(text, text, text, jsonb, uuid, numeric), public.ver_pedido(uuid, uuid) to anon, authenticated;
+grant execute on function public.crear_pedido(text, text, text, jsonb, uuid, numeric, text), public.ver_pedido(uuid, uuid) to anon, authenticated;
 
 -- ------------------------------------------------------------------ tiempo real para el panel (respeta RLS)
 do $$ begin

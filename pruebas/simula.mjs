@@ -31,6 +31,7 @@ await db.exec(`set client_min_messages = error; drop schema if exists public cas
   grant usage on schema auth, public to anon, authenticated; grant execute on function auth.jwt() to anon, authenticated;`);
 for (const f of ['instalar.sql', 'carta-inicial.sql']) await db.exec(fs.readFileSync(path.join(RAIZ, 'supabase', f), 'utf8'));
 await db.exec("insert into public.admins (email) values ('barra@ejemplo.es'), ('jefa@ejemplo.es')");
+const K = Object.fromEntries((await db.query('select mesa, clave from public.mesas_claves')).rows.map((x) => [x.mesa, x.clave])); // las claves de los QR
 const MC = createRequire(import.meta.url)(path.join(RAIZ, 'nucleo.js'));
 const t0 = fs.readFileSync(path.join(RAIZ, 'ficha.js'), 'utf8'); const F0 = JSON.parse(t0.slice(t0.indexOf('=') + 1).trim().replace(/;\s*$/, ''));
 { const parche = { ver: 1, platos: {}, nuevos: [], borrados: [], horario: F0.horario.map((h) => ({ dia: h.dia, tramos: [['00:00', '00:00']] })) };
@@ -55,13 +56,14 @@ const srv = http.createServer(async (q, s) => {
     if (b.op === 'pedidos') return di(200, await como('authenticated', c, 'select * from public.pedidos where creado >= $1::timestamptz order by creado', [b.desde]));
     if (b.op === 'estado') { const ks = Object.keys(b.c); return di(200, await como('authenticated', c, `update public.pedidos set ${ks.map((k, i) => `${k === 'pagado' ? 'pagado' : 'estado'} = $${i + 2}${k === 'pagado' ? '::boolean' : ''}`).join(', ')} where id = $1::uuid returning id, estado, pagado`, [b.id, ...ks.map((k) => b.c[k])])); }
     if (b.op === 'carta') return di(200, await como('authenticated', c, 'select parche from public.carta where id = 1'));
+    if (b.op === 'claves') return di(200, await como('authenticated', c, 'select mesa, clave from public.mesas_claves'));
     if (b.op === 'guarda') return di(200, await como('authenticated', c, 'update public.carta set parche = $1::jsonb, datos = $2::jsonb, actualizado = now() where id = 1 and coalesce(parche ->> \'ver\', \'\') = $3 returning id', [JSON.stringify(b.f.parche), JSON.stringify(b.f.datos), String(b.ver ?? '')]));
     if (b.op === 'es_admin' || b.op === 'registra_entrada') { const r = await como('authenticated', c, `select public.${b.op}() as r`); return di(200, r.error ? r : { data: r.data[0].r }); }
   }
   if (q.url.startsWith('/rest/v1/carta')) { const r = await como('anon', { role: 'anon' }, 'select datos, actualizado from public.carta where id = 1'); return di(200, r.data); }
   if (q.url === '/rest/v1/rpc/crear_pedido') {
     if (averia.caer > 0) { averia.caer--; return q.socket.destroy(); }
-    const r = await como('anon', { role: 'anon' }, 'select public.crear_pedido($1, $2, $3, $4::jsonb, $5::uuid, $6::numeric) as r', [b.p_mesa, b.p_pago, b.p_nota, JSON.stringify(b.p_lineas), b.p_id, b.p_total]);
+    const r = await como('anon', { role: 'anon' }, 'select public.crear_pedido($1, $2, $3, $4::jsonb, $5::uuid, $6::numeric, $7) as r', [b.p_mesa, b.p_pago, b.p_nota, JSON.stringify(b.p_lineas), b.p_id, b.p_total, b.p_clave]);
     if (averia.perder > 0 && !r.error) { averia.perder--; return q.socket.destroy(); }
     if (averia.lento) await espera(averia.lento);
     return r.error ? di(400, r.error) : di(200, r.data[0].r);
@@ -76,7 +78,7 @@ const falso = (quien) => `(() => {
   window.supabase = { createClient: () => ({ auth: { getSession: async () => ({ data: { session: S.d ? {} : null } }), signInWithPassword: async () => { S.d = 1; return {}; }, signOut: async () => { sessionStorage.removeItem('falso'); return {}; },
       mfa: { getAuthenticatorAssuranceLevel: async () => nivel(), listFactors: async () => ({ data: { totp: [{ id: 'f', status: 'verified' }], all: [] } }), challengeAndVerify: async () => { S.t = Math.floor(Date.now() / 1000); sessionStorage.setItem('falso', JSON.stringify(S)); return {}; } } },
     rpc: (f) => va({ op: f }),
-    from: (t) => t === 'pedidos' ? { select: () => ({ gte: (_, desde) => ({ order: () => va({ op: 'pedidos', desde }) }) }), update: (c) => ({ eq: (_, id) => ({ select: () => va({ op: 'estado', c, id }) }) }) }
+    from: (t) => t === 'mesas_claves' ? { select: () => va({ op: 'claves' }) } : t === 'pedidos' ? { select: () => ({ gte: (_, desde) => ({ order: () => va({ op: 'pedidos', desde }) }) }), update: (c) => ({ eq: (_, id) => ({ select: () => va({ op: 'estado', c, id }) }) }) }
       : { select: () => ({ eq: () => ({ maybeSingle: async () => { const r = await va({ op: 'carta' }); return r.error ? r : { data: r.data[0] }; } }) }), update: (f) => ({ eq: () => { const con = (_, ver) => ({ select: () => va({ op: 'guarda', f, ver }) }); return { eq: con, is: con }; } }) },
     channel: () => ({ on() { return this; }, subscribe(f) { setTimeout(() => f('SUBSCRIBED'), 50); } }) }) };
 })();`;
@@ -104,10 +106,11 @@ const NOTAS = ['', '', 'sin azúcar porfa 🙏🙏', '<img src=x onerror=alert(1
 
 /** Un cliente. Devuelve lo que cree haber pedido: [{ codigo, total, mesa }]. */
 async function cliente(n) {
-  const ctx = await nav.createBrowserContext(); const mesa = uno(['1', '2', '3', '7', '12', 'barra', '', '99', '-4', 'abc', '3.7', '5%20']);
+  const ctx = await nav.createBrowserContext(); const mesa = uno(['1', '2', '3', '5', '7', '9', '12', 'barra', 'barra', '', '99', '-4', 'abc', '3.7', '5%20']);
   const tam = uno([[320, 640], [360, 700], [390, 844], [414, 896], [768, 1024]]);
-  const p = await pagina(ctx, `${BASE}/WEB_mentacanela/${mesa === '' ? '' : `?mesa=${mesa}`}`, { ancho: tam[0], alto: tam[1] });
-  const hechos = [], diario = [`mesa=${mesa}`]; const apunta = (x) => diario.push(x);
+  const clave = quiza(88) ? K[mesa] : uno(['', K['11'], 'x']); const conQR = !!clave && clave === K[mesa]; // algunos escriben la mesa a mano, sin el QR
+  const p = await pagina(ctx, `${BASE}/WEB_mentacanela/${mesa === '' ? '' : `?mesa=${mesa}`}${clave ? `#k=${clave}` : ''}`, { ancho: tam[0], alto: tam[1] });
+  const hechos = [], diario = [`mesa=${mesa}${conQR ? '' : ' (sin su QR)'}`]; const apunta = (x) => diario.push(x);
   const paso = async () => {
     const que = uno(['anade', 'anade', 'anade', 'anade', 'doble', 'cierra', 'menos', 'recarga', 'atras', 'gira', 'chat', 'busca', 'pide', 'pide', 'espera']); apunta(que);
     const ids = await p.$$eval('[data-anade]', (v) => [...new Set(v.map((x) => x.dataset.anade))]);
@@ -161,6 +164,8 @@ async function cliente(n) {
     ok(await p.$eval('#pedidoEnviar', (b) => !/Enviando/.test(b.textContent)), 'el botón no se queda en «Enviando…»', `[${diario.slice(-6)}]`);
   };
   try { for (let k = 0; k < 9; k++) await paso(); await pide(); } catch (e) { fallos.push(`cliente ${n}: ${String(e.message).slice(0, 160)} [${diario.join(' ')}]`); console.log(`  ✗ cliente ${n}`, e.message, diario.join(' ')); }
+  if (!conQR) ok(!hechos.length, `cliente ${n}: sin el QR de su mesa no entra ningún pedido`, `[${diario.join(' ')}]`);
+  ok(!/#k=/.test(p.url()) || !conQR, 'la clave no se queda en la dirección', p.url());
   ok(!p.errores.length, `cliente ${n} sin errores de JavaScript`, `${p.errores[0]} [${diario.join(' ')}]`);
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `cliente ${n} sin desborde a lo ancho`, JSON.stringify(p.viewport()));
   ok(!await p.evaluate(() => !!document.querySelector('img[src="x"]')), 'ninguna nota se convierte en HTML');
@@ -230,8 +235,13 @@ try {
   // sin conexión: el interruptor no miente
   await espera(2500); averia.panel = true; await toca(barra, `${fila(d)} .interruptor input`); await espera(500);
   ok(!await barra.$eval(`${fila(d)} .interruptor input`, (x) => x.checked), 'sin conexión, «Agotado» vuelve a como estaba'); averia.panel = false; C = await carta(); ok(!pl(d).agotado, 'y la carta no ha cambiado');
+  // los QR que imprime el panel llevan la clave de su mesa
+  const qrs = await jefa.evaluate(async () => { const v = []; const q = window.qrcode; window.qrcode = (...a) => { const o = q(...a), f = o.addData.bind(o); o.addData = (t) => { v.push(t); return f(t); }; return o; };
+    document.querySelector('[data-pestana="mesas"]').click(); for (let i = 0; i < 40 && document.querySelectorAll('.qr-tarjeta').length < v.length + 1 && !v.some((x) => /barra/.test(x)); i++) await new Promise((r) => setTimeout(r, 50)); await new Promise((r) => setTimeout(r, 200)); window.qrcode = q; return { v, escrito: document.querySelector('#qrs').textContent }; });
+  ok(qrs.v.length === C.mesas + 1 && qrs.v.every((u) => { const x = new URL(u); return x.hash === `#k=${K[x.searchParams.get('mesa')]}`; }) && !/#k=/.test(qrs.escrito), 'cada QR impreso lleva la clave de su mesa, y no se escribe debajo', JSON.stringify([qrs.v.length, qrs.v[0], qrs.escrito.slice(0, 80)]));
+  const qr2 = (qrs.v.find((u) => /mesa=2#/.test(u)) || '').split('#k=')[1];
   // el cliente ve la carta nueva y no puede pedir lo agotado
-  const cl = await pagina(await nav.createBrowserContext(), `${BASE}/WEB_mentacanela/?mesa=2`);
+  const cl = await pagina(await nav.createBrowserContext(), `${BASE}/WEB_mentacanela/?mesa=2#k=${qr2}`);
   await espera(500);
   ok(await cl.evaluate((x, y, z) => { const t = document.querySelector('#cartaBloques'); return t.textContent.includes(z) && !t.querySelector('script') && !document.querySelector(`#cartaBloques [data-anade="${y}"]`) && !document.querySelector(`#cartaBloques [data-anade="${x}"]:not([disabled])`); }, a, c, 'Roscón <script>'), 'el cliente ve la carta cambiada (sin lo quitado, lo agotado no se añade)', JSON.stringify([a, c]));
   ok(!cl.errores.length, 'sin errores en la carta cambiada', cl.errores[0]);
