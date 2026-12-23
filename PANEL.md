@@ -30,7 +30,9 @@ Para un móvil nuevo: comprobar por teléfono que es esa persona y borrar su fac
 - La web (clave anon) solo puede leer la carta y llamar a `crear_pedido` y `ver_pedido` (con el token de su pedido). Los avisos de mesa ya no existen en la base de datos.
 - `crear_pedido` recalcula cada precio con la carta guardada: opciones obligatorias, máximos, suplementos, agotados, ocultos,
   desayunos hasta su hora, mesas que existen. El total que mande el móvil no se usa.
-- Frenos: 8 pedidos por mesa cada 10 minutos, 60 por minuto en total.
+- Cerrado según el horario del panel: no entra ningún pedido (por eso el horario tiene que estar confirmado antes de abrir).
+- Un reintento del mismo pedido no lo duplica (`p_id`), y si el precio ha cambiado mientras elegía se le avisa (`p_total`).
+- Frenos: 15 pedidos por mesa cada 10 minutos (60 en la barra, que la comparten todos), 60 por minuto en total.
 - El panel solo puede cambiar `estado` y `pagado` de un pedido (no precios ni líneas).
 - El código de 6 cifras vale 16 horas aunque la sesión siga abierta; después hay que escribirlo otra vez. Además, el panel se
   cierra a los 30 minutos sin tocarlo, salvo que al entrar se marque «Es la pantalla fija de la barra».

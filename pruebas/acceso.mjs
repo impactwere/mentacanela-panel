@@ -19,7 +19,7 @@ ok(!/\*/.test(csp.join()) && urls.length > 0 && urls.every((u) => csp.includes(u
 
 const falso = `(() => {
   const S = JSON.parse(sessionStorage.getItem('falso') || '{}'); const guarda = () => sessionStorage.setItem('falso', JSON.stringify(S));
-  const ll = window.__ll = []; const consulta = { select() { return this; }, gte() { return this; }, eq() { return this; }, order: async () => ({ data: [] }), maybeSingle: async () => ({ data: null }) };
+  const ll = window.__ll = []; const consulta = { select() { return this; }, gte() { return this; }, eq() { return this; }, order: async () => ({ data: [] }), update() { return this; }, maybeSingle: async () => ({ data: null }) };
   window.supabase = { createClient: () => ({
     auth: {
       getSession: async () => ({ data: { session: S.dentro ? {} : null } }),

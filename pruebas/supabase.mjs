@@ -47,6 +47,17 @@ const admin = (sql, p) => como('authenticated', { role: 'authenticated', email: 
 const pide = (mesa, pago, lineas, nota = '') => anon('select public.crear_pedido($1, $2, $3, $4::jsonb) as r', [mesa, pago, nota, JSON.stringify(lineas)]);
 const cafeLeche = (MC.grupo(F, 'tipo-cafe').items.find((i) => /leche/.test(i.id)) || MC.grupo(F, 'tipo-cafe').items[0]).id;
 
+const horario = (tramos) => db.query("update public.carta set datos = jsonb_set(datos, '{horario}', $1::jsonb)", [JSON.stringify(Array.from({ length: 7 }, (_, i) => ({ dia: String(i), tramos })))]);
+console.log('Horario:');
+{ const en = async (tr, t) => (await db.query("select public.local_abierto(jsonb_build_object('horario', $1::jsonb), $2::timestamptz) as a", [JSON.stringify(Array.from({ length: 7 }, (_, i) => ({ dia: String(i), tramos: i === 2 ? tr : [] }))), t])).rows[0].a;
+  // el 16/12/2026 es miércoles (día 2); Madrid = UTC+1
+  ok(await en([['09:30', '13:00']], '2026-12-16T08:30:00Z') && !(await en([['09:30', '13:00']], '2026-12-16T08:29:00Z')) && !(await en([['09:30', '13:00']], '2026-12-16T12:00:00Z')), 'abre y cierra a su minuto');
+  ok(await en([['18:00', '02:00']], '2026-12-17T00:59:00Z') && !(await en([['18:00', '02:00']], '2026-12-17T01:00:00Z')) && !(await en([['18:00', '02:00']], '2026-12-16T00:30:00Z')), 'el tramo que cruza la medianoche sigue de madrugada, solo al día siguiente');
+  ok(await en([['17:00', '00:00']], '2026-12-16T22:59:00Z') && !(await en([], '2026-12-16T12:00:00Z')), 'hasta medianoche, y día cerrado');
+  let dif = 0; for (let k = 0; k < 24 * 8; k++) { const t = Date.parse('2026-12-14T00:10:00Z') + k * 3600e3; const s = (await db.query('select public.local_abierto(datos, $1::timestamptz) as a from public.carta', [new Date(t).toISOString()])).rows[0].a; if (s !== MC.estado(F, MC.ahora(t)).abierto) dif++; }
+  ok(dif === 0, 'dice lo mismo que la web durante 8 días', dif);
+  await horario([]); const c = await pide('4', 'efectivo', [{ id: 'red-velvet', cant: 1 }]); ok(c.error && /cerrados/.test(c.error), 'cerrado: no entra ningún pedido');
+  await horario([['00:00', '00:00']]); }
 console.log('Pedidos (clave anon):');
 let r = await pide('4', 'efectivo', [{ id: 'red-velvet', cant: 2, importe: 0.01, unidad: 0.01 }, { id: 'ginebra', cant: 1, sel: { ginebra: ['hendricks'] } }]);
 ok(!r.error && Number(r.filas[0].r.total) === 18, `2 Red Velvet + gin Hendrick's = 18 € (lo que mande el móvil da igual): ${r.error || r.filas[0].r.total}`);
@@ -62,6 +73,12 @@ r = await pide('4', 'movil', [{ id: 'red-velvet', cant: 1 }]); ok(r.error && /m�
 r = await pide('4', 'efectivo', [{ id: 'no-existe', cant: 1 }]); ok(r.error && /no está en la carta/.test(r.error), 'producto inventado: rechazado');
 r = await pide('4', 'efectivo', [{ id: 'red-velvet', cant: 50 }]); ok(r.error && /Cantidad/.test(r.error), 'cantidad 50: rechazada');
 r = await pide('4', 'efectivo', []); ok(r.error, 'pedido vacío: rechazado');
+
+{ const id = '11111111-2222-4333-8444-555555555555'; const env = (total, i = id) => anon('select public.crear_pedido($1, $2, $3, $4::jsonb, $5::uuid, $6::numeric) as r', ['7', 'efectivo', '', JSON.stringify([{ id: 'red-velvet', cant: 1 }]), i, total]);
+  const pr = MC.plato(F, 'red-velvet').precio; const a = await env(pr), b = await env(pr);
+  ok(!a.error && b.filas?.[0]?.r.codigo === a.filas[0].r.codigo && b.filas[0].r.repetido === true && (await db.query('select count(*)::int as n from public.pedidos where id = $1::uuid', [id])).rows[0].n === 1, 'reintentar el mismo envío no duplica el pedido', a.error);
+  const c = await env(pr - 1, '11111111-2222-4333-8444-555555555556'); ok(c.error && /precios han cambiado/.test(c.error), 'si el cliente veía otro precio, se le avisa antes de aceptar', c.error);
+  await db.query('delete from public.pedidos where id = $1::uuid', [id]); }
 
 console.log('Permisos:');
 r = await anon('select * from public.pedidos'); ok(r.error && /permission denied/.test(r.error), 'anon no puede leer pedidos');
@@ -105,6 +122,7 @@ r = await admin('select count(*)::int as n from public.pedidos'); ok(r.filas?.[0
 await db.exec("insert into public.admins (email) values ('encargado@ejemplo.es')");
 
 console.log('Carta:');
+await db.exec('delete from public.carta_historial');
 const d = (await admin('select datos from public.carta')).filas[0].datos;
 for (const s of d.secciones) for (const p of s.platos) if (p.id === 'red-velvet') p.agotado = true;
 r = await admin("update public.carta set datos = $1::jsonb, parche = '{\"ver\":1}'::jsonb where id = 1", [JSON.stringify(d)]); ok(!r.error, 'el panel guarda la carta');
@@ -136,8 +154,8 @@ ok(probados >= 20 && iguales === probados, `${iguales} de ${probados} pedidos al
 console.log('Frenos:');
 await db.exec("delete from public.pedidos where mesa = '9'");
 let rechazado = null;
-for (let k = 0; k < 9; k++) { r = await pide('9', 'efectivo', [{ id: 'tarta-zanahoria', cant: 1 }]); if (r.error) { rechazado = k + 1; break; } }
-ok(rechazado === 9, `el pedido 9 de la misma mesa en 10 minutos se frena (${rechazado})`);
+for (let k = 0; k < 16; k++) { r = await pide('9', 'efectivo', [{ id: 'tarta-zanahoria', cant: 1 }]); if (r.error) { rechazado = k + 1; break; } }
+ok(rechazado === 16, `el pedido 16 de la misma mesa en 10 minutos se frena (${rechazado})`);
 
 await db.close();
 console.log(`\n${bien} bien, ${mal} mal`);

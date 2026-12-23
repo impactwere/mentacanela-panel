@@ -141,10 +141,11 @@
     async function enviarPedido(p) {
       if (modo === 'supabase') {
         const s = cfg.supabase;
-        const r = await fetch(`${s.url}/rest/v1/rpc/crear_pedido`, { method: 'POST', headers: { apikey: s.clave, Authorization: `Bearer ${s.clave}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ p_mesa: String(p.mesa), p_pago: p.pago, p_nota: p.nota || '', p_lineas: p.lineas.map((l) => ({ id: l.id, cant: l.cant, sel: l.sel, nota: l.nota })) }) });
+        const r = await pide(`${s.url}/rest/v1/rpc/crear_pedido`, { method: 'POST', headers: { apikey: s.clave, Authorization: `Bearer ${s.clave}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ p_mesa: String(p.mesa), p_pago: p.pago, p_nota: p.nota || '', p_lineas: p.lineas.map((l) => ({ id: l.id, cant: l.cant, sel: l.sel, nota: l.nota })), p_id: p.id || null, p_total: p.total }) }, 12000);
         const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.message || 'No se ha podido enviar el pedido');
+        // P0001: lo ha rechazado la base de datos con un motivo que se le puede decir al cliente (agotado, cerrado, precios…)
+        if (!r.ok) throw Object.assign(new Error(j.message || 'No se ha podido enviar el pedido'), { motivo: j.code === 'P0001' });
         return { id: j.id, codigo: j.codigo, token: j.token, total: Number(j.total) };
       }
       // id y código pueden venir del intento anterior: si la respuesta se perdió pero el pedido llegó, el reintento no lo duplica

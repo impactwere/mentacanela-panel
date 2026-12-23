@@ -73,7 +73,7 @@ drop policy if exists historial_leer on public.carta_historial;
 create policy historial_leer on public.carta_historial for select to authenticated using (public.es_admin());
 revoke all on public.carta, public.carta_historial from anon, authenticated;
 grant select on public.carta to anon, authenticated;
-grant insert, update on public.carta to authenticated;
+grant update on public.carta to authenticated;   -- la fila la crea carta-inicial.sql
 grant select on public.carta_historial to authenticated;
 
 create or replace function public.carta_guarda_historial() returns trigger
@@ -132,8 +132,30 @@ language sql immutable as $$
   select p_mesa = 'barra' or (p_mesa ~ '^[0-9]{1,2}$' and p_mesa::int between 1 and coalesce((p_datos ->> 'mesas')::int, 0));
 $$;
 
+-- ¿Está abierto? Mismo cálculo que MC.estado (nucleo.js), con los tramos que cruzan la medianoche.
+create or replace function public.local_abierto(d jsonb, en timestamptz default now()) returns boolean
+language plpgsql stable set search_path = public as $$
+declare
+  t timestamp := en at time zone 'Europe/Madrid';
+  dia int := extract(isodow from t)::int - 1; m int := extract(hour from t)::int * 60 + extract(minute from t)::int;
+  x jsonb; a int; c int; k int;
+begin
+  for k in 0..1 loop -- 0: los tramos de hoy; 1: los de ayer que siguen de madrugada
+    for x in select * from jsonb_array_elements(coalesce(d -> 'horario' -> ((dia + 7 - k) % 7) -> 'tramos', '[]'::jsonb)) loop
+      a := split_part(x ->> 0, ':', 1)::int * 60 + split_part(x ->> 0, ':', 2)::int;
+      c := split_part(x ->> 1, ':', 1)::int * 60 + split_part(x ->> 1, ':', 2)::int;
+      if c <= a then c := c + 1440; end if;
+      if m + k * 1440 >= a and m + k * 1440 < c then return true; end if;
+    end loop;
+  end loop;
+  return false;
+end $$;
+
 -- ------------------------------------------------------------------ crear un pedido (lo llama la web con la clave anon)
-create or replace function public.crear_pedido(p_mesa text, p_pago text, p_nota text, p_lineas jsonb) returns jsonb
+-- p_id lo inventa el móvil: si reintenta porque se perdió la respuesta, se devuelve el mismo pedido y no se duplica.
+-- p_total es lo que ha visto el cliente: si los precios han cambiado mientras elegía, se le dice antes de aceptar.
+drop function if exists public.crear_pedido(text, text, text, jsonb);
+create or replace function public.crear_pedido(p_mesa text, p_pago text, p_nota text, p_lineas jsonb, p_id uuid default null, p_total numeric default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
   d jsonb; l jsonb; sec jsonb; pl jsonb; g jsonb; gid text; it jsonb;
@@ -142,15 +164,21 @@ declare
   lineas jsonb := '[]'::jsonb; sel jsonb; eleccion text[]; hay_alcohol boolean := false; es_alcohol boolean;
   cod text := ''; alfabeto text := 'ACDEFGHJKMNPQRTUVWXY34679'; i int; nuevo public.pedidos;
 begin
+  if p_id is not null then
+    select * into nuevo from public.pedidos where id = p_id;
+    if found then return jsonb_build_object('id', nuevo.id, 'codigo', nuevo.codigo, 'token', nuevo.token, 'total', nuevo.total, 'repetido', true); end if;
+  end if;
   select datos into d from public.carta where id = 1;
   if d is null then raise exception 'La carta aún no está configurada'; end if;
+  if not public.local_abierto(d) then raise exception 'Ahora mismo estamos cerrados'; end if;
   if not public.mesa_valida(coalesce(p_mesa, ''), d) then raise exception 'Mesa no válida'; end if;
   if p_pago not in ('efectivo', 'movil') or coalesce((d -> 'pagos' ->> p_pago)::boolean, false) is not true then raise exception 'Forma de pago no disponible'; end if;
   if p_pago = 'movil' then raise exception 'El pago con el móvil aún no está activo'; end if; -- se activa con la pasarela (Redsys)
   if jsonb_typeof(p_lineas) <> 'array' or jsonb_array_length(p_lineas) not between 1 and 40 then raise exception 'Pedido vacío o demasiado largo'; end if;
   if char_length(coalesce(p_nota, '')) > 300 then raise exception 'La nota es demasiado larga'; end if;
-  -- freno a abusos: como mucho 8 pedidos por mesa cada 10 minutos y 60 en total por minuto
-  if (select count(*) from public.pedidos where mesa = p_mesa and creado > now() - interval '10 minutes') >= 8
+  -- freno a abusos: 15 pedidos por mesa cada 10 minutos (un grupo puede pedir cada uno desde su móvil), 60 en la barra, que la
+  -- comparten todos, y 60 en total por minuto
+  if (select count(*) from public.pedidos where mesa = p_mesa and creado > now() - interval '10 minutes') >= (case when p_mesa = 'barra' then 60 else 15 end)
      or (select count(*) from public.pedidos where creado > now() - interval '1 minute') >= 60 then
     raise exception 'Demasiados pedidos seguidos: pídeselo al camarero';
   end if;
@@ -161,7 +189,7 @@ begin
     nota := coalesce(l ->> 'nota', '');
     if char_length(nota) > 140 then raise exception 'Nota demasiado larga'; end if;
     select s, p into sec, pl from jsonb_array_elements(d -> 'secciones') s, jsonb_array_elements(s -> 'platos') p where p ->> 'id' = l ->> 'id' limit 1;
-    if pl is null then raise exception 'Producto que no está en la carta: %', left(coalesce(l ->> 'id', '?'), 40); end if;
+    if pl is null then raise exception 'Un producto de tu pedido ya no está en la carta: quítalo y vuelve a enviarlo'; end if;
     if coalesce((pl ->> 'oculto')::boolean, false) or coalesce((pl ->> 'agotado')::boolean, false) then raise exception '% no está disponible ahora', pl ->> 'nombre'; end if;
     if sec ? 'soloHasta' and ahora_min >= (split_part(sec ->> 'soloHasta', ':', 1)::int * 60 + split_part(sec ->> 'soloHasta', ':', 2)::int) then
       raise exception 'Los desayunos se sirven hasta las %', sec ->> 'soloHasta';
@@ -193,9 +221,13 @@ begin
                                           'nota', nota, 'unidad', unidad, 'importe', importe, 'alcohol', es_alcohol);
   end loop;
 
+  if p_total is not null and abs(p_total - round(total, 2)) > 0.004 then
+    raise exception 'Los precios han cambiado: ahora son % €. Revisa el pedido y vuelve a enviarlo', replace(to_char(round(total, 2), 'FM99990.00'), '.', ',');
+  end if;
   for i in 1..5 loop cod := cod || substr(alfabeto, 1 + floor(random() * length(alfabeto))::int, 1); end loop;
-  insert into public.pedidos (codigo, mesa, pago, nota, lineas, total, alcohol)
-       values (cod, p_mesa, p_pago, coalesce(p_nota, ''), lineas, round(total, 2), hay_alcohol) returning * into nuevo;
+  insert into public.pedidos (id, codigo, mesa, pago, nota, lineas, total, alcohol)
+       values (coalesce(p_id, gen_random_uuid()), cod, p_mesa, p_pago, coalesce(p_nota, ''), lineas, round(total, 2), hay_alcohol) on conflict (id) do nothing returning * into nuevo;
+  if nuevo.id is null then select * into nuevo from public.pedidos where id = p_id; end if; -- dos envíos a la vez del mismo
   return jsonb_build_object('id', nuevo.id, 'codigo', nuevo.codigo, 'token', nuevo.token, 'total', nuevo.total);
 end $$;
 
@@ -205,9 +237,9 @@ language sql stable security definer set search_path = public as $$
   select jsonb_build_object('estado', estado, 'pagado', pagado) from public.pedidos where id = p_id and token = p_token;
 $$;
 
-revoke all on function public.crear_pedido(text, text, text, jsonb), public.ver_pedido(uuid, uuid), public.mesa_valida(text, jsonb) from public, anon, authenticated;
+revoke all on function public.crear_pedido(text, text, text, jsonb, uuid, numeric), public.ver_pedido(uuid, uuid), public.mesa_valida(text, jsonb), public.local_abierto(jsonb, timestamptz) from public, anon, authenticated;
 revoke all on function public.carta_guarda_historial(), public.registra_pedido(), public.registra_admins() from public, anon, authenticated;
-grant execute on function public.crear_pedido(text, text, text, jsonb), public.ver_pedido(uuid, uuid) to anon, authenticated;
+grant execute on function public.crear_pedido(text, text, text, jsonb, uuid, numeric), public.ver_pedido(uuid, uuid) to anon, authenticated;
 
 -- ------------------------------------------------------------------ tiempo real para el panel (respeta RLS)
 do $$ begin

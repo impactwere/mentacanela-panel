@@ -36,22 +36,38 @@
       cargarParche: () => en.cargarCarta(), publicarParche: (p) => en.publicarCarta(p), probar: (p) => en.enviarPedido(p), sinRed: () => en.sinRed() };
   }
   function fuenteSupabase(sb) {
-    let caido = false;
+    let caido = false, ultimoCambio = 0, anota = () => {};
     const mesaDe = (m) => (m === 'barra' ? 'barra' : Number(m));
     const pedido = (r) => ({ t: 'pedido', id: r.id, codigo: r.codigo, mesa: mesaDe(r.mesa), pago: r.pago, nota: r.nota || '', total: Number(r.total), lineas: r.lineas || [], alcohol: !!r.alcohol, pagoDemo: false, ts: Date.parse(r.creado), estado: r.estado, pagado: !!r.pagado });
     return {
       async escuchar(cb) {
-        const desde = new Date(Date.now() - 12 * 3600e3).toISOString();
-        const { data: ps, error } = await sb.from('pedidos').select('*').gte('creado', desde).order('creado');
-        if (error) { caido = true; toast('No se han podido leer los pedidos. Revisa la conexión.', true); }
-        (ps || []).forEach((r) => cb(pedido(r)));
+        // Se lee todo al entrar, cada vez que el tiempo real se (re)conecta y cada 15 segundos: así no se pierde un pedido que
+        // entró mientras la tablet no tenía red (el tiempo real no repite lo que se perdió).
+        const vistos = new Map(); let leyendo = false;
+        const da = (r, tarde) => {
+          const h = `${r.estado}|${!!r.pagado}`; const antes = vistos.get(r.id); if (antes === h) return; vistos.set(r.id, h);
+          cb(antes === undefined ? Object.assign(pedido(r), { tarde }) : { t: 'estado', id: r.id, estado: r.estado, pagado: !!r.pagado });
+        };
+        const leeTodo = async (tarde) => {
+          if (leyendo) return; leyendo = true; const t0 = Date.now();
+          try {
+            const { data, error } = await sb.from('pedidos').select('*').gte('creado', new Date(Date.now() - 12 * 3600e3).toISOString()).order('creado');
+            if (error) throw error;
+            caido = false; if (ultimoCambio < t0) (data || []).forEach((r) => da(r, tarde)); // si acabo de cambiar algo, esta lectura es vieja
+          } catch (_) { caido = true; if (!tarde) toast('No se han podido leer los pedidos. Revisa la conexión.', true); } finally { leyendo = false; }
+        };
+        anota = (id, estado, pagado) => vistos.set(id, `${estado}|${!!pagado}`);
+        await leeTodo(false);
         sb.channel('local')
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos' }, (p) => { const r = p.new; if (!r || !r.id) return; cb(p.eventType === 'INSERT' ? pedido(r) : { t: 'estado', id: r.id, estado: r.estado, pagado: !!r.pagado }); })
-          .subscribe((st) => { caido = st !== 'SUBSCRIBED'; });
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos' }, (p) => { const r = p.new; if (r && r.id) da(r, true); })
+          .subscribe((st) => { if (st === 'SUBSCRIBED') leeTodo(true); });
+        setInterval(() => leeTodo(true), 15000);
+        window.addEventListener('online', () => leeTodo(true));
       },
-      async cambiarEstado(id, estado, extra = {}) { const c = { estado }; if ('pagado' in extra) c.pagado = !!extra.pagado; const { error } = await sb.from('pedidos').update(c).eq('id', id); if (error) throw error; },
-      async cargarParche() { const { data } = await sb.from('carta').select('parche').eq('id', 1).maybeSingle(); return data ? data.parche : null; },
-      async publicarParche(parche) { parche.ver = Date.now(); const datos = MC.aplicaParche(F0, parche); const { error } = await sb.from('carta').upsert({ id: 1, parche, datos, actualizado: new Date().toISOString() }); if (error) throw error; return { ok: true, todos: true }; },
+      async cambiarEstado(id, estado, extra = {}) { const c = { estado }; if ('pagado' in extra) c.pagado = !!extra.pagado; ultimoCambio = Date.now(); const { data, error } = await sb.from('pedidos').update(c).eq('id', id).select('id, estado, pagado'); ultimoCambio = Date.now(); if (error) throw error; if (!data || !data.length) throw new Error('sin permiso'); anota(id, data[0].estado, data[0].pagado); }, // sin filas: la sesión ha caducado o ya no tiene permiso
+      async cargarParche() { const { data, error } = await sb.from('carta').select('parche').eq('id', 1).maybeSingle(); if (error) throw error; return data ? data.parche : null; },
+      // Solo escribe si la carta sigue siendo la que se leyó (versión «leida»): si otra persona se ha adelantado, no toca nada y se reintenta.
+      async publicarParche(parche, leida) { parche.ver = Math.max(Date.now(), (Number(leida) || 0) + 1); const datos = MC.aplicaParche(F0, parche); const q = sb.from('carta').update({ parche, datos, actualizado: new Date().toISOString() }).eq('id', 1); const { data, error } = await (leida ? q.eq('parche->>ver', String(leida)) : q.is('parche->>ver', null)).select('id'); if (error) throw error; return data && data.length ? { ok: true, todos: true } : { conflicto: true }; },
       probar: null,
       sinRed: () => caido,
     };
@@ -163,7 +179,7 @@
     if (cfg.modo === 'red') $('#demoAviso').textContent = 'Demo con el móvil · Usa datos de prueba. Abre «Probar con el móvil», escanea el QR de una mesa y pide desde el móvil.';
     $('#b-probar').hidden = !fuente.probar;
     pantallaEncendida();
-    try { const p = await fuente.cargarParche(); if (p) { const C = MC.aplicaParche(F0, p); if (MC.cartaValida(C)) { guardada = C; verActual = p.ver || 0; apuntaVersion(p); } } } catch (_) { toast('No se ha podido leer la carta guardada: se usa la de la ficha.', true); }
+    try { const p = await fuente.cargarParche(); if (p) { const C = MC.aplicaParche(F0, p); if (MC.cartaValida(C)) { guardada = C; sincronizado = parcheDe(C); verActual = p.ver || 0; apuntaVersion(p); } } } catch (_) { toast('No se ha podido leer la carta guardada: se usa la de la ficha.', true); }
     borrador = copia(guardada);
     pintaCarta(); pintaAjustes(); pintaFiltro(); pintaComandas();
     await fuente.escuchar(llega);
@@ -172,6 +188,7 @@
     setInterval(() => { pintaComandas(true); compruebaConexion(); }, 30000);
     setInterval(() => { if ([...pedidos.values()].some((p) => p.estado === 'nuevo' && Date.now() - p.ts > 60000)) suena('recuerda'); }, 45000);
     setInterval(compruebaConexion, 5000);
+    setInterval(() => traeCarta().catch(() => {}), 15000);
   }
   function compruebaConexion() {
     const mal = !navigator.onLine || (fuente && fuente.sinRed());
@@ -206,7 +223,7 @@
 
   function llega(ev) {
     if (!ev || !ev.t) return;
-    const reciente = arrancado && Date.now() - (ev.ts || 0) < 120000;
+    const reciente = arrancado && (Date.now() - (ev.ts || 0) < 120000 || (ev.tarde && ev.estado === 'nuevo')); // el que llega tarde también suena
     if (ev.t === 'pedido') {
       if (pedidos.has(ev.id)) return;
       const p = Object.assign({}, ev, { estado: ev.estado || 'nuevo', pagado: !!ev.pagado, ts: ev.ts || Date.now() });
@@ -352,10 +369,64 @@
     return P;
   }
   const busca = (C, id) => { for (const s of C.secciones) { const p = s.platos.find((x) => x.id === id); if (p) return p; } return null; };
-  async function publica(txt) {
+  // Dos personas pueden tener el panel abierto a la vez: antes de publicar se trae lo que haya guardado la otra y se le suma solo
+  // lo que he cambiado yo (si las dos tocan el mismo dato, gana la última). Sin esto, la segunda borraba lo de la primera.
+  let sincronizado = { platos: {}, nuevos: [], borrados: [] };
+  const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function fusiona(base, mio, suyo) {
+    const R = copia(suyo); R.platos = R.platos || {}; R.nuevos = R.nuevos || [];
+    const pon = (o, k, v) => { if (v === undefined) delete o[k]; else o[k] = copia(v); };
+    for (const id of new Set([...Object.keys(base.platos || {}), ...Object.keys(mio.platos || {})])) {
+      const b = (base.platos || {})[id] || {}, m = (mio.platos || {})[id] || {};
+      for (const k of new Set([...Object.keys(b), ...Object.keys(m)])) if (!igual(b[k], m[k])) { R.platos[id] = R.platos[id] || {}; pon(R.platos[id], k, m[k]); if (!Object.keys(R.platos[id]).length) delete R.platos[id]; }
+    }
+    const por = (P) => new Map((P.nuevos || []).map((n) => [n.plato.id, n])); const nb = por(base), nm = por(mio), nr = por(R);
+    for (const [id, n] of nm) {
+      if (!nb.has(id)) { nr.set(id, copia(n)); continue; }
+      const b = nb.get(id), r = nr.get(id); if (!r) { if (!igual(b, n)) nr.set(id, copia(n)); continue; } // la otra lo borró: vuelve solo si yo lo he cambiado
+      for (const k of Object.keys(n.plato)) if (!igual(b.plato[k], n.plato[k])) r.plato[k] = copia(n.plato[k]);
+    }
+    for (const id of nb.keys()) if (!nm.has(id)) nr.delete(id);
+    R.nuevos = [...nr.values()];
+    for (const k of ['horario', 'mesas', 'pagos', 'desayunosHasta']) if (!igual(base[k], mio[k])) pon(R, k, mio[k]);
+    return R;
+  }
+  const editando = () => !!document.querySelector('dialog[open]') || (document.activeElement && document.activeElement.matches('#cartaEditor input, #p-ajustes input'));
+  /** Trae la carta si otra persona la ha cambiado. Con algo a medio escribir no se toca la pantalla: se junta al guardar. */
+  async function traeCarta() {
+    if (publicando || sucio || editando()) return;
+    const p = await fuente.cargarParche(); if (!p || !p.ver || p.ver === verActual || publicando || sucio || editando()) return;
+    const C = MC.aplicaParche(F0, p); if (!MC.cartaValida(C)) return;
+    guardada = C; borrador = copia(C); sincronizado = parcheDe(C); verActual = p.ver; apuntaVersion(p);
+    pintaCarta(); pintaAjustes(); pintaFiltro(); if (!$('#p-mesas').hidden) pintaQRs();
+  }
+  let publicando = 0, turno = Promise.resolve();
+  /** Publica «guardada». Una detrás de otra: dos toques seguidos no se pisan. Si falla, el que llama deshace su cambio. */
+  function publica(txt) {
+    publicando++;
+    const r = turno.then(() => publicaYa(txt)).finally(() => { publicando--; });
+    turno = r.catch(() => {}); return r;
+  }
+  async function publicaYa(txt) {
     try {
-      const parche = parcheDe(guardada);
-      const r = await fuente.publicarParche(parche);
+     let parche, r;
+     for (let k = 0; ; k++) {
+      const mio = parcheDe(guardada); const suyo = await fuente.cargarParche();
+      parche = mio;
+      if (suyo && suyo.ver && suyo.ver !== verActual) {
+        parche = fusiona(sincronizado, mio, parcheDe(MC.aplicaParche(F0, suyo)));
+        const b = sucio ? fusiona(sincronizado, parcheDe(borrador), parche) : parche;
+        guardada = MC.aplicaParche(F0, parche); borrador = MC.aplicaParche(F0, b); parche = parcheDe(guardada);
+        sincronizado = parcheDe(MC.aplicaParche(F0, suyo)); verActual = suyo.ver; // si hay que reintentar, se parte de aquí
+        setTimeout(() => { if (!editando()) { pintaCarta(); pintaAjustes(); } }, 0);
+      }
+      r = await fuente.publicarParche(parche, suyo && suyo.ver);
+      if (!r || !r.conflicto) break;
+      if (k >= 5) throw new Error('no guardado'); // sin permiso, o seis choques seguidos
+      await new Promise((ok) => setTimeout(ok, 40 + Math.random() * 160));
+     }
+      if (r && r.ok === false) throw new Error('no guardado');
+      sincronizado = copia(parcheDe(guardada));
       verActual = parche.ver || Date.now(); apuntaVersion(parche);
       if (modo === 'demo' && r && r.todos === false) toast(`${txt}, pero solo en este navegador: ${r.motivo || 'no llega al canal'}.`, true); else toast(`Guardado: ${txt}`);
       return true;
@@ -366,6 +437,7 @@
   }
   window.addEventListener('beforeunload', (e) => { if (sucio) { e.preventDefault(); e.returnValue = ''; } });
 
+  const precioVale = (v) => v >= 0.05 && v <= 500; // por debajo se redondea a 0 y la carta entera dejaba de valer
   function pintaCarta() {
     const c = $('#cartaEditor'); c.innerHTML = '';
     for (const s of borrador.secciones) {
@@ -393,10 +465,16 @@
     if (als.length) { const s = el('span', 'fe-alergs'); s.setAttribute('aria-label', `Alérgenos: ${als.map((a) => PL.NOMBRE_AL[a]).join(', ')}`); als.forEach((a) => { const i = el('img'); i.src = PL.icoAl(a); i.alt = ''; i.title = PL.NOMBRE_AL[a]; i.width = 18; i.height = 18; s.append(i); }); n.append(s); }
     const pr = el('div', 'fe-precio');
     const inP = el('input'); inP.type = 'number'; inP.step = '0.05'; inP.min = '0.05'; inP.max = '500'; inP.inputMode = 'decimal'; inP.value = Number(p.precio).toFixed(2); inP.setAttribute('aria-label', `Precio de ${p.nombre} en euros`);
-    inP.addEventListener('input', () => { const v = Number(inP.value.replace(',', '.')); if (v > 0 && v <= 500) { p.precio = MC.redondea(v); marcaSucio(true); f.classList.add('cambiado'); inP.removeAttribute('aria-invalid'); } else inP.setAttribute('aria-invalid', 'true'); });
+    inP.addEventListener('input', () => { const v = Number(inP.value.replace(',', '.')); if (precioVale(v)) { p.precio = MC.redondea(v); marcaSucio(true); f.classList.add('cambiado'); inP.removeAttribute('aria-invalid'); } else inP.setAttribute('aria-invalid', 'true'); });
     pr.append(inP, el('span', '', '€'));
-    const ag = interruptor('Agotado', !!p.agotado, true, async (v) => { p.agotado = v; const gg = busca(guardada, p.id); if (gg) gg.agotado = v; f.classList.toggle('es-agotado', v); await publica(`${p.nombre} ${v ? 'agotado' : 'disponible otra vez'}`); });
-    const vi = interruptor('En la carta', !p.oculto, false, async (v) => { p.oculto = !v; const gg = busca(guardada, p.id); if (gg) gg.oculto = !v; f.classList.toggle('es-oculto', !v); await publica(`${p.nombre} ${v ? 'vuelve a la carta' : 'quitado de la carta'}`); });
+    // se guarda al momento; si no se puede, el interruptor vuelve a como estaba (la pantalla no dice «agotado» si la carta no lo sabe)
+    const cambiaYa = async (campo, v, cls, txt) => {
+      const pon = (x) => { for (const C of [borrador, guardada]) { const q = busca(C, p.id); if (q) q[campo] = x; } p[campo] = x; f.classList.toggle(cls, x); };
+      if (!busca(guardada, p.id)) { pon(v); marcaSucio(true); toast('Producto nuevo: pulsa «Guardar cambios» para publicarlo.'); return true; }
+      const antes = !!p[campo]; pon(v); const ok = await publica(txt); if (!ok) pon(antes); return ok;
+    };
+    const ag = interruptor('Agotado', !!p.agotado, true, (v) => cambiaYa('agotado', v, 'es-agotado', `${p.nombre} ${v ? 'agotado' : 'disponible otra vez'}`));
+    const vi = interruptor('En la carta', !p.oculto, false, (v) => cambiaYa('oculto', !v, 'es-oculto', `${p.nombre} ${v ? 'vuelve a la carta' : 'quitado de la carta'}`));
     const ed = el('button', 'btn btn-peq btn-2 fe-editar', 'Editar'); ed.type = 'button'; ed.setAttribute('aria-label', `Editar ${p.nombre}`);
     ed.addEventListener('click', () => abreEditar(p.id));
     f.append(n, pr, ag, vi, ed);
@@ -410,7 +488,7 @@
   function interruptor(txt, on, rojo, fn) {
     const l = el('label', `interruptor${rojo ? ' rojo' : ''}`);
     const i = el('input'); i.type = 'checkbox'; i.checked = on; i.setAttribute('role', 'switch');
-    i.addEventListener('change', async () => { i.disabled = true; try { await fn(i.checked); } finally { i.disabled = false; } });
+    i.addEventListener('change', async () => { i.disabled = true; try { if (await fn(i.checked) === false) i.checked = !i.checked; } finally { i.disabled = false; } });
     l.append(i, document.createTextNode(txt)); return l;
   }
   function filtraCarta() {
@@ -442,12 +520,15 @@
     e.preventDefault();
     const nombre = $('#e-nombre').value.trim(), precio = Number($('#e-precio').value.replace(',', '.')), desc = $('#e-desc').value.trim();
     if (!nombre) { $('#m-editar').textContent = 'Escribe el nombre.'; return; }
-    if (!(precio > 0 && precio <= 500)) { $('#m-editar').textContent = 'El precio tiene que estar entre 0,05 y 500 €.'; return; }
+    if (!precioVale(precio)) { $('#m-editar').textContent = 'El precio tiene que estar entre 0,05 y 500 €.'; return; }
     const cambios = { nombre, precio: MC.redondea(precio), desc, alergenos: $$('#e-alerg input:checked').map((i) => i.value), agotado: $('#e-agotado').checked, oculto: !$('#e-visible').checked };
-    for (const C of [borrador, guardada]) { const p = busca(C, idEditar); if (p) Object.assign(p, JSON.parse(JSON.stringify(cambios))); }
+    const antes = [borrador, guardada].map((C) => { const p = busca(C, idEditar); return p && copia(p); });
+    [borrador, guardada].forEach((C) => { const p = busca(C, idEditar); if (p) Object.assign(p, copia(cambios)); });
+    if (!busca(guardada, idEditar)) { marcaSucio(true); $('#dlgEditar').close('ok'); pintaCarta(); toast('Producto nuevo: pulsa «Guardar cambios» para publicarlo.'); return; }
     $('#b-editarOk').disabled = true;
     const ok = await publica(`${nombre} actualizado`);
     $('#b-editarOk').disabled = false;
+    if (!ok) { [borrador, guardada].forEach((C, i) => { const p = busca(C, idEditar); if (p && antes[i]) { for (const k of Object.keys(cambios)) if (!(k in antes[i])) delete p[k]; Object.assign(p, antes[i]); } }); $('#m-editar').textContent = 'No se ha guardado. Revisa la conexión y prueba otra vez.'; }
     if (ok) { $('#dlgEditar').close('ok'); pintaCarta(); const f = $(`.fila-ed[data-id="${idEditar}"]`); if (f) { f.classList.remove('cambiado'); f.classList.add('recien'); f.scrollIntoView({ block: 'center' }); } }
   });
 
@@ -462,7 +543,7 @@
   $('#b-nuevoOk').addEventListener('click', (e) => {
     const nombre = $('#n-nombre').value.trim(), precio = Number($('#n-precio').value.replace(',', '.')), desc = $('#n-desc').value.trim();
     if (!nombre) { e.preventDefault(); $('#m-nuevo').textContent = 'Escribe el nombre.'; return; }
-    if (!(precio > 0 && precio <= 500)) { e.preventDefault(); $('#m-nuevo').textContent = 'El precio tiene que estar entre 0,05 y 500 €.'; return; }
+    if (!precioVale(precio)) { e.preventDefault(); $('#m-nuevo').textContent = 'El precio tiene que estar entre 0,05 y 500 €.'; return; }
     const id = `n-${MC.norm(nombre).replace(/ /g, '-').slice(0, 30)}-${Date.now().toString(36).slice(-4)}`.replace(/-+/g, '-');
     const s = borrador.secciones.find((x) => x.id === secNuevo);
     s.platos.push({ id, nombre, precio: MC.redondea(precio), desc, etiquetas: [], agotado: false, oculto: false, claves: [] });
