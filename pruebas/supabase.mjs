@@ -130,9 +130,16 @@ ok(reg.some((x) => x.que === 'entra' && x.quien === 'encargado@ejemplo.es') && r
 for (const t of ['registro', 'carta_historial', 'admins']) { r = await admin(`select * from public.${t}`); ok(r.error && /permission denied/.test(r.error), `desde el panel no se lee ${t}: no lo necesita`); }
 r = await admin("insert into public.registro (que) values ('falso')"); ok(r.error && /permission denied/.test(r.error), 'nadie escribe en el registro a mano');
 r = await admin('delete from public.registro'); ok(r.error && /permission denied/.test(r.error), 'ni lo borra');
+// cuenta de camarero: pedidos y tomar nota, nada más
+await db.exec("insert into public.admins (email, rol) values ('camarera@ejemplo.es', 'camarero')"); const camarera = (q) => como('authenticated', { role: 'authenticated', email: 'camarera@ejemplo.es', aal: 'aal2', amr: totp(1) }, q);
+r = await camarera('select public.es_admin() as a, public.es_encargado() as e, (select count(*)::int from public.pedidos) as n, (select count(*)::int from public.mesas_claves) as c'); ok(r.filas?.[0]?.a === true && r.filas[0].e === false && r.filas[0].n > 0 && r.filas[0].c > 0, 'un camarero ve los pedidos y puede tomar nota', JSON.stringify(r));
+r = await camarera("update public.carta set parche = '{\"ver\": 9}' returning id"); ok(!r.filas?.length, 'pero no puede cambiar la carta ni los precios', JSON.stringify(r));
+for (const t of ['registro', 'carta_historial']) { r = await camarera(`select * from public.${t}`); ok(r.error && /permission denied/.test(r.error), `ni ver ${t}`, JSON.stringify(r)); }
+r = await camarera("update public.admins set rol = 'encargado'"); ok(r.error && /permission denied/.test(r.error), 'ni ascenderse'); await db.exec("delete from public.admins where email = 'camarera@ejemplo.es'");
+r = await admin('select public.es_encargado() as e'); ok(r.filas?.[0]?.e === true, 'el encargado sigue pudiendo todo');
 r = await admin("insert into public.admins (email) values ('intruso@ejemplo.es')"); ok(r.error && /permission denied/.test(r.error), 'desde el panel nadie se da permisos');
 for (const t of ['registro', 'admins', 'carta_historial', 'pedidos']) { r = await anon(`select * from public.${t}`); ok(r.error && /permission denied/.test(r.error), `anon no puede leer ${t}`); }
-for (const f of ['limpieza()', 'es_admin()', 'registra_entrada()']) { r = await anon(`select public.${f}`); ok(r.error && /permission denied/.test(r.error), `anon no puede llamar a ${f}`); }
+for (const f of ['limpieza()', 'es_admin()', 'es_encargado()', 'registra_entrada()']) { r = await anon(`select public.${f}`); ok(r.error && /permission denied/.test(r.error), `anon no puede llamar a ${f}`); }
 r = await admin('select public.limpieza()'); ok(r.error && /permission denied/.test(r.error), 'ni el panel puede lanzar la limpieza');
 await db.exec("insert into public.pedidos (codigo, mesa, pago, nota, lineas, total, creado) values ('VIEJO', '1', 'efectivo', 'soy alérgico', '[{\"id\":\"a\",\"nota\":\"sin nuez\",\"cant\":2},{\"id\":\"b\",\"nota\":\"\"}]', 5, now() - interval '25 hours'), ('HOYES', '1', 'efectivo', 'con hielo', '[]', 5, now() - interval '2 hours'), ('ANTIG', '1', 'efectivo', '', '[]', 5, now() - interval '91 days'); insert into public.registro (que, cuando) values ('antiguo', now() - interval '181 days')");
 await db.exec('select public.limpieza()');

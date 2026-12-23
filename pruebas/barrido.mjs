@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const requiere = createRequire(path.join(execSync('npm root -g').toString().trim(), 'hyperframes', 'package.json'));
+export const requiere = createRequire(path.join(process.env.NPM_RAIZ || execSync('npm root -g').toString().trim(), 'hyperframes', 'package.json'));
 export const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 export const PERMITIDOS = /^(https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/|https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net)\/|data:|blob:)/;
 export const TAMANOS = { 320: [320, 640], 360: [360, 700], 390: [390, 844], 768: [768, 1024], 1024: [1024, 768], 1366: [1366, 768], 1920: [1920, 1080] };

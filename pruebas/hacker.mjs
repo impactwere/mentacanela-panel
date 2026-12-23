@@ -34,7 +34,7 @@ async function destroza(n, semilla) {
 async function panelVeneno() {
   const E = await servidor(); for (const v of VENENOS) E.mete({ nota: v, codigo: v.slice(0, 40), mesa: v, lineas: [{ id: v, nombre: v, cant: v, eleccion: v, nota: v, importe: v, unidad: 1 }] });
   for (const l of [null, 'x', [null], [[]], {}, [{ nombre: { a: 1 } }]]) E.mete({ lineas: l }); E.mete({ total: 'NaN', estado: 'otro', creado: 'ayer' }); E.mete({ codigo: 'BUENO', nota: 'pedido normal' });
-  const p = await panel(E); await espera(500); const s = await sano(p); ok(!s && !p.errores.length && (await p.content()).includes('pedido normal'), 'panel con pedidos envenenados o rotos: no se ejecuta nada y los buenos se ven', s.slice(0, 500) + p.errores[0]);
+  const p = await panel(E); await p.waitForFunction(() => document.body.innerHTML.includes('pedido normal'), { timeout: 8000 }).catch(() => {}); await espera(500); const s = await sano(p); ok(!s && !p.errores.length && (await p.content()).includes('pedido normal'), 'panel con pedidos envenenados o rotos: no se ejecuta nada y los buenos se ven', s.slice(0, 500) + p.errores[0]);
 }
 async function direcciones() {
   const E = await servidor(); const r = []; for (const u of ['?mesa=<script>window.__h=1</script>', '?mesa=4&mesa=5#k=x', '?mesa=1e1', '?mesa=__proto__', '?__proto__[peligro]=1&constructor[prototype][peligro]=1', '#plato-<img src=x onerror=window.__h=1>', '#plato-__proto__', '#plato-constructor', '#k=' + 'f'.repeat(99999), '?mesa=' + '9'.repeat(5000), '?mesa=%00%ff', '#javascript:window.__h=1'])

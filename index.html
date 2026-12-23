@@ -10,6 +10,8 @@
 <script src="marco.js"></script>
 <title>Comandas · MentaCanela</title>
 <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="img/icono-192.png">
 <link rel="stylesheet" href="fuentes-web/letras-c86e211eb7.css">
 <link rel="stylesheet" href="panel.css">
 </head>
@@ -113,6 +115,7 @@
     <div class="marca"><span class="logo" data-logo></span><span class="marca-sub">Panel</span></div>
     <nav class="pestanas" aria-label="Secciones del panel">
       <button type="button" data-pestana="comandas" aria-current="page">Comandas <span class="burbuja" id="numNuevos" hidden>0</span></button>
+      <button type="button" data-pestana="nota">Tomar nota</button>
       <button type="button" data-pestana="carta">Carta</button>
       <button type="button" data-pestana="movil">Probar con el móvil</button>
       <button type="button" data-pestana="mesas">Mesas y QR</button>
@@ -120,6 +123,7 @@
     </nav>
     <div class="barra-der">
       <span class="conexion" id="conexion" data-ok="si"><i aria-hidden="true"></i><span>Conectado</span></span>
+      <button type="button" class="btn btn-peq btn-oscuro mal" id="b-impresora" hidden>Conectar la impresora</button>
       <button type="button" class="btn btn-peq btn-oscuro" id="b-sonido" aria-pressed="false">🔔 Activar sonido</button>
       <button type="button" class="btn btn-peq btn-oscuro" data-salir>Salir</button>
     </div>
@@ -130,11 +134,13 @@
 
   <!-- Comandas -->
   <main class="hoja hoja-ancha" id="p-comandas">
+    <div class="com-arriba">
     <div class="resumen" id="resumen"></div>
     <div class="filtros">
       <label for="filtroMesa">Ver</label>
       <select id="filtroMesa"><option value="">Todas las mesas</option></select>
       <button type="button" class="btn btn-peq btn-2" id="b-probar">Enviar un pedido de prueba</button>
+    </div>
     </div>
     <div class="columnas">
       <section class="columna" aria-labelledby="col-nuevo"><h2 id="col-nuevo">Nuevos <span id="nNuevo">0</span></h2><div class="lista" id="l-nuevo"></div></section>
@@ -142,6 +148,31 @@
       <section class="columna" aria-labelledby="col-serv"><h2 id="col-serv">Servidos <span id="nServ">0</span></h2><div class="lista" id="l-servido"></div></section>
     </div>
     <p class="vacio-grande" id="sinPedidos">Aún no hay pedidos. Cuando un cliente pida desde el QR de su mesa, aparecerá aquí con un aviso sonoro.</p>
+  </main>
+
+  <!-- Tomar nota: para quien no pide con su móvil. Sirve igual en la tablet de la barra y en el móvil del camarero -->
+  <main class="hoja hoja-ancha" id="p-nota" hidden>
+    <h1 class="sr">Tomar nota</h1>
+    <div class="nota-hoja">
+      <section class="nota-carta" aria-label="Productos">
+        <div class="nota-busca">
+          <input type="search" id="notaBusca" placeholder="Buscar: café, tostada, tarta…" aria-label="Buscar producto para el pedido" autocomplete="off">
+          <div class="nota-secs" id="notaSecs"></div>
+        </div>
+        <div class="nota-platos" id="notaPlatos"></div>
+      </section>
+      <section class="nota-pedido" id="notaPedido" aria-labelledby="notaT">
+        <h2 id="notaT">Pedido</h2>
+        <fieldset class="nota-mesas"><legend>Mesa</legend><div id="notaMesas"></div></fieldset>
+        <ul class="nota-lineas" id="notaLineas"></ul>
+        <p class="ayuda" id="notaVacia">Toca los productos para ir añadiéndolos.</p>
+        <label for="notaTxt">Nota para la barra</label>
+        <input id="notaTxt" maxlength="200" autocomplete="off" placeholder="Sin prisa, para compartir…">
+        <p class="aviso" role="alert" id="notaAviso"></p>
+        <div class="nota-pie"><button type="button" class="btn btn-2" id="notaBorra">Vaciar</button><button type="button" class="btn" id="notaEnvia">Enviar a la barra</button></div>
+      </section>
+    </div>
+    <a class="btn nota-ir" id="notaIr" href="#notaPedido" hidden></a>
   </main>
 
   <!-- Carta -->
@@ -189,6 +220,25 @@
   <!-- Ajustes -->
   <main class="hoja" id="p-ajustes" hidden>
     <h1>Ajustes</h1>
+    <section class="caja" id="aparato">
+      <h2>Este aparato: pantalla e impresora</h2>
+      <p class="ayuda">Se guarda al momento y solo en este aparato: la tablet de la barra y el móvil de cada uno pueden ir distintos.</p>
+      <div class="campos">
+        <label class="campo"><span>Tamaño de la letra y los botones</span><select id="apTam"><option value="auto">Automático</option><option value="1">Normal</option><option value="1.2">Grande</option><option value="1.4">Muy grande</option></select></label>
+        <label class="campo"><span>Cómo imprime</span><select id="apVia"></select></label>
+        <label class="campo"><span>Ancho del papel</span><select id="apAncho"><option value="80">80 mm (el normal)</option><option value="58">58 mm (estrecho)</option></select></label>
+      </div>
+      <p class="ayuda" id="apAyuda"></p>
+      <label class="check" id="apAutoL"><input type="checkbox" id="apAuto"> Imprimir automáticamente cada pedido nuevo</label>
+      <label class="check" id="apTildesL"><input type="checkbox" id="apSinTildes"> Las tildes salen mal: imprimir sin ellas</label>
+      <div class="ap-botones">
+        <button type="button" class="btn btn-peq" id="apConecta">Conectar la impresora</button>
+        <button type="button" class="btn btn-peq btn-2" id="apPrueba">Imprimir una prueba</button>
+        <button type="button" class="btn btn-peq btn-2" id="apPantalla">Pantalla completa</button>
+      </div>
+      <p class="ayuda" id="apEstado" role="status"></p>
+      <details class="ap-datos"><summary>Datos de este aparato</summary><p id="apDatos"></p></details>
+    </section>
     <section class="caja">
       <h2>Horario</h2>
       <p class="ayuda">Hasta dos tramos por día. Si cierras a medianoche, pon 00:00. Sale en la web y decide si «Abierto ahora».</p>
@@ -205,7 +255,7 @@
         <label class="check"><input type="checkbox" id="ajMovil"> Con el móvil (tarjeta, Bizum, Apple/Google Pay)</label>
       </fieldset>
     </section>
-    <p class="ayuda">Los ajustes se guardan con el botón «Guardar cambios» de abajo.</p>
+    <p class="ayuda">El horario y los pedidos se guardan con el botón «Guardar cambios» de abajo.</p>
     <section class="caja" id="miCuenta" hidden>
       <h2>Tu cuenta</h2>
       <p class="ayuda">Al cambiar la contraseña se cierra la sesión en los demás aparatos donde hayas entrado.</p>
@@ -230,6 +280,16 @@
     <label for="n-desc">Descripción (opcional)</label><input id="n-desc" maxlength="240">
     <p class="aviso" id="m-nuevo"></p>
     <div class="dlg-pie"><button class="btn btn-2" value="cancelar" formnovalidate>Cancelar</button><button class="btn" value="ok" id="b-nuevoOk">Añadir</button></div>
+  </form>
+</dialog>
+
+<dialog class="dlg" id="dlgOpciones" aria-labelledby="opT">
+  <form method="dialog" id="f-opciones">
+    <h2 id="opT"></h2>
+    <div id="opGrupos"></div>
+    <label for="opNota">Nota de este producto</label><input id="opNota" maxlength="140" autocomplete="off" placeholder="Sin azúcar, muy hecho…">
+    <p class="aviso" role="alert" id="opAviso"></p>
+    <div class="dlg-pie"><button class="btn btn-2" value="cancelar" formnovalidate>Cancelar</button><button class="btn" value="ok" id="opOk">Añadir</button></div>
   </form>
 </dialog>
 
@@ -259,6 +319,8 @@
   </form>
 </dialog>
 
+<section id="ticket" aria-hidden="true"></section>
+
 <script src="conexion.js"></script>
 <script src="nucleo.js"></script>
 <script src="ficha.js"></script>
@@ -266,6 +328,7 @@
 <script src="enlace.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="vendor/supabase.js"></script>
+<script src="ticket.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>
