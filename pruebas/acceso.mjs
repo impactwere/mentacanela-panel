@@ -30,7 +30,8 @@ const falso = `(() => {
         listFactors: async () => ({ data: { totp: [{ id: 'f', status: 'verified' }], all: [{ id: 'f', status: 'verified' }] } }),
         challengeAndVerify: async ({ code }) => { if (code !== '123456') return { error: { status: 422, code: 'mfa_verification_failed', message: 'mal' } }; S.aal = 'aal2'; S.t = Math.floor((Date.now() - Number(sessionStorage.getItem('desfase') || 0)) / 1000); guarda(); return {}; } } },
     rpc: async (f) => { ll.push(f); return { data: f === 'es_admin' ? S.aal === 'aal2' : null }; },
-    from: () => consulta, channel: () => ({ on() { return this; }, subscribe() {} }),
+    from: (t) => (t === 'pagos' ? { select() { return this; }, eq() { return this; }, order: async () => ({ data: [] }) } : consulta), // aquí se cuentan las lecturas de pedidos
+    channel: () => ({ on() { return this; }, subscribe() {} }),
   }) };
 })();`;
 const nav = await requiere('puppeteer-core').launch({ executablePath: process.env.CHROME, headless: true, args: ['--no-sandbox', '--lang=es-ES'] });
@@ -85,7 +86,7 @@ try {
     ok(await visible(p) === 'entrar' && /mal la fecha o la hora/.test(await p.$eval('#m-entrar', (e) => e.textContent)), `con el reloj del aparato ${h > 0 ? 'adelantado' : 'atrasado'}, lo dice`, await p.$eval('#m-entrar', (e) => e.textContent)); }
   p = await abre(); await entra(p, true); await p.evaluate(() => { window.__cuelga = 1; }); await espera(400); const l0 = await p.evaluate(() => window.__leidas); await espera(400); const l1 = await p.evaluate(() => window.__leidas);
   await salta(p, 0.01); ok(l0 === l1 && await p.evaluate(() => window.__leidas) > l1, 'una lectura colgada no deja el panel sin pedidos para siempre', JSON.stringify([l0, l1, await p.evaluate(() => window.__leidas)]));
-  await p.evaluate(() => { window.__S.aal = 'aal1'; }); for (let i = 0; i < 40 && await visible(p) !== 'entrar'; i++) await espera(250);
+  await p.evaluate(() => { window.__S.aal = 'aal1'; }); for (let i = 0; i < 40 && await visible(p).catch(() => null) !== 'entrar'; i++) await espera(250); // la página se recarga mientras se mira
   ok(await visible(p) === 'entrar' && /ya no tiene permiso/.test(await p.$eval('#m-entrar', (e) => e.textContent)), 'si pierde el permiso a mitad de servicio, lo dice en vez de quedarse sin pedidos', await visible(p));
   // ------------------------------------------------ intentos: cinco fallos y a esperar, aunque se recargue
   const di = (q, id) => q.$eval(id, (e) => e.textContent); const pulsa = async (q, clave) => { await q.evaluate((c) => { document.querySelector('#e-correo').value = 'encargado@ejemplo.es'; document.querySelector('#e-clave').value = c; document.querySelector('#f-entrar button[type=submit]').click(); }, clave); await espera(150); };

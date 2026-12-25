@@ -322,6 +322,8 @@ textarea:focus { border-color: var(--menta); outline: none; box-shadow: 0 0 0 3p
 /* ---------------------------------------------------------------- este aparato */
 [data-rol="camarero"] :is([data-pestana="carta"], [data-pestana="mesas"], #p-ajustes > :not(h1, #aparato, #miCuenta)) { display: none !important; }
 .ap-botones { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.ap-ip { max-width: 280px; margin-top: 12px; } #apHalladas:empty { display: none; }
+#devolver .aviso-clave { background: #F9DCD3; color: #7A1F0E; }
 .ap-datos summary { padding: 11px 0; font-weight: 600; cursor: pointer; } .ap-datos p { margin: 0; color: var(--tinta-2); font-size: 14.5px; }
 .btn-oscuro.mal { background: #7A2A1A; border-color: #F0A33A; }
 

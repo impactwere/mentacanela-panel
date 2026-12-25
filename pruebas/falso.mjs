@@ -50,6 +50,9 @@ export function servidor() { // cada escenario tiene el suyo: así van a la vez 
     if (u.pathname === '/auth/v1/logout') { E.salidas++; E.cierra.push(u.searchParams.get('scope')); s.writeHead(204, cab); return s.end(); }
     if (u.pathname === '/rest/v1/rpc/es_admin') return di(200, E.permiso ? 'true' : 'false');
     if (u.pathname === '/rest/v1/rpc/es_encargado') return di(200, E.camarero ? 'false' : 'true');
+    if (u.pathname === '/rest/v1/rpc/pasarela_estado') return di(200, E.pasarela || { activa: false, prueba: true });
+    if (u.pathname === '/rest/v1/pagos') return di(200, (E.pagos || []).filter((x) => x.estado === 'devolver'));
+    if (u.pathname === '/rest/v1/rpc/pago_devuelto') { if (E.camarero) return di(400, { code: 'P0001', message: 'Eso lo tiene que hacer un encargado' }); E.pagos.find((x) => x.numero === b.p_numero).estado = 'devuelto'; return di(200, 'true'); }
     if (u.pathname === '/rest/v1/rpc/registra_entrada') return di(200, String(E.ajenas));
     if (u.pathname === '/rest/v1/rpc/crear_pedido') return di(200, guarda());
     if (u.pathname === '/rest/v1/mesas_claves') return di(200, [...Array(12).keys()].map((i) => ({ mesa: String(i + 1), clave: `clave${i + 1}` })).concat({ mesa: 'barra', clave: 'clavebarra' }));

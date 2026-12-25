@@ -25,11 +25,11 @@ const como = async (rol, claims, sql, ps = []) => { await db.query("select set_c
 
 console.log('Permisos exactos (nada de más):');
 const fun = (rol) => db.query(`select p.proname as f from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prolang <> (select oid from pg_language where lanname = 'c') and has_function_privilege('${rol}', p.oid, 'execute') order by 1`).then((r) => r.rows.map((x) => x.f).join());
-ok(await fun('anon') === 'crear_pedido,ver_pedido', 'sin cuenta solo se puede pedir y ver el propio pedido', await fun('anon'));
-ok(await fun('authenticated') === 'carta_correcta,crear_pedido,es_admin,es_encargado,registra_entrada,ver_pedido', 'con cuenta, además, solo entrar', await fun('authenticated'));
+ok(await fun('anon') === 'crear_pedido,pago_a_efectivo,pasarela_estado,ver_pedido', 'sin cuenta solo se puede pedir, ver el propio pedido y pasarlo a efectivo', await fun('anon'));
+ok(await fun('authenticated') === 'carta_correcta,crear_pedido,es_admin,es_encargado,pago_a_efectivo,pago_devuelto,pasarela_estado,registra_entrada,ver_pedido', 'con cuenta, además, solo entrar y apuntar una devolución', await fun('authenticated'));
 const tab = (rol) => db.query(`select c.relname || ':' || string_agg(p, '+' order by p) as t from pg_class c join pg_namespace n on n.oid = c.relnamespace, unnest(array['select', 'insert', 'update', 'delete', 'truncate']) p where n.nspname = 'public' and c.relkind = 'r' and has_table_privilege('${rol}', c.oid, p) group by c.relname order by 1`).then((r) => r.rows.map((x) => x.t).join());
 ok(await tab('anon') === '' && !(await como('anon', { role: 'anon' }, 'select id, datos, actualizado from public.carta')).error && /denied/.test((await como('anon', { role: 'anon' }, 'select parche from public.carta')).error || ''), 'sin cuenta solo se lee la carta, sin los apuntes del panel', await tab('anon'));
-ok(await tab('authenticated') === 'carta:select+update,mesas_claves:select,pedidos:select', 'con cuenta: leer y cambiar la carta; en pedidos, solo dos columnas; ni el registro ni el historial', await tab('authenticated'));
+ok(await tab('authenticated') === 'carta:select+update,mesas_claves:select,pagos:select,pedidos:select', 'con cuenta: leer y cambiar la carta; en pedidos, solo dos columnas; los pagos, solo leerlos; ni el registro ni el historial', await tab('authenticated'));
 let r = (await db.query("select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where nspname = 'public' and relkind = 'r' and not relrowsecurity")).rows; ok(!r.length, 'todas las tablas tienen RLS', JSON.stringify(r));
 r = (await db.query("select proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where nspname = 'public' and prosecdef and not coalesce(array_to_string(proconfig, ','), '') like '%search_path%'")).rows; ok(!r.length, 'las funciones con permisos propios fijan su search_path', JSON.stringify(r));
 
@@ -45,7 +45,7 @@ for (const [t, q] of Object.entries({ 'borrar un pedido': 'delete from public.pe
 
 console.log('Importes, notas y registro:');
 { const n = 'NOTA-PRIVADA soy alérgico'; const q = (await como('anon', { role: 'anon' }, "select public.crear_pedido('3', 'efectivo', $1, '[{\"id\":\"red-velvet\",\"cant\":1,\"nota\":\"NOTA-PRIVADA\"}]', p_clave => $2) as r", [n, K['3']])).filas[0].r;
-  const v = (await como('anon', { role: 'anon' }, 'select public.ver_pedido($1::uuid, $2::uuid) as v', [q.id, q.token])).filas[0].v; ok(Object.keys(v).sort().join() === 'estado,pagado', 'quien sigue su pedido solo recibe el estado, ni importes ni notas', JSON.stringify(v));
+  const v = (await como('anon', { role: 'anon' }, 'select public.ver_pedido($1::uuid, $2::uuid) as v', [q.id, q.token])).filas[0].v; ok(Object.keys(v).sort().join() === 'banco,esperando,estado,pagado,prueba', 'quien sigue su pedido solo recibe el estado, ni importes ni notas', JSON.stringify(v));
   const rep = (await como('anon', { role: 'anon' }, "select public.crear_pedido('5', 'efectivo', '', '[]', $1::uuid) as r", ['99999999-9999-4999-8999-999999999999'])); ok(rep.error && !/NOTA|public\.|relation/.test(rep.error), 'inventar el identificador de un pedido no enseña nada', JSON.stringify(rep));
   await como('authenticated', jefa, "update public.pedidos set estado = 'servido', pagado = true where id = $1::uuid", [q.id]); await db.exec("update public.pedidos set creado = now() - interval '25 hours' where nota <> ''; select public.limpieza()");
   const todo = JSON.stringify((await db.query('select * from public.registro')).rows); ok(/cambia un pedido/.test(todo) && !/NOTA-PRIVADA/.test(todo), 'el registro apunta el cambio sin copiar notas del cliente', todo.slice(0, 200));
@@ -89,7 +89,7 @@ for (const [t, ls, nota] of [['40 líneas con 20.000 opciones cada una', Array.f
     t0 = Date.now(); x = await como('anon', { role: 'anon' }, "select public.crear_pedido('4', 'efectivo', $1, $2::jsonb, p_clave => $3) as r", [nota, j, K['4']]); mas = Math.min(mas, Date.now() - t0 - leer); if (!x.error) break; }
   ok(/demasiado largo/.test(x.error || '') && mas < 1500, `${t}: se rechaza rápido (${Math.max(0, mas)} ms además de leerlo)`, x.error || 'aceptado'); }
 r = await como('anon', { role: 'anon' }, "select public.crear_pedido('04', 'efectivo', '', '[{\"id\":\"red-velvet\",\"cant\":1}]', p_clave => $1) as r", [K['4']]); ok(!r.error && (await db.query('select mesa from public.pedidos')).rows.every((x) => x.mesa === '4'), 'la mesa «04» cuenta como la 4');
-ok((await db.query("select count(*)::int as n from pg_tables where schemaname = 'public'")).rows[0].n === 6, 'la base de datos sigue entera');
+ok((await db.query("select count(*)::int as n from pg_tables where schemaname = 'public'")).rows[0].n === 8, 'la base de datos sigue entera');
 r = await como('anon', { role: 'anon' }, 'select public.ver_pedido($1::uuid, $2::uuid) as v', [p0.id, '00000000-0000-0000-0000-000000000000']); ok(r.filas?.[0]?.v === null, 'con la clave a cero no se ve un pedido ajeno');
 
 console.log('Horarios: la base de datos y la web dicen lo mismo:');

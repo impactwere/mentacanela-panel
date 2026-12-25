@@ -13,6 +13,7 @@ const srv = http.createServer(async (q, s) => {
   if (q.method === 'OPTIONS') { s.writeHead(204, cab); return s.end(); }
   let b = ''; for await (const x of q) b += x;
   if (q.url.startsWith('/rest/v1/carta')) { s.writeHead(200, cab); return s.end(JSON.stringify(datos ? [{ datos }] : [])); }
+  if (q.url.endsWith('/rpc/pasarela_estado')) { s.writeHead(200, cab); return s.end('{"activa":false,"prueba":false}'); } // sin pago con el móvil
   b = JSON.parse(b); const repetido = bd.has(b.p_id);
   if (!repetido) bd.set(b.p_id, { id: b.p_id, codigo: `AAA${String(bd.size + 1).padStart(2, '3')}`, token: 't', total: b.p_total, lineas: b.p_lineas, clave: b.p_clave });
   if (pierde > 0) { pierde--; return q.socket.destroy(); }

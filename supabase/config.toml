@@ -1,0 +1,6 @@
+# Solo lo que hace falta para publicar la función del pago. Lo demás se ajusta en el proyecto (PANEL.md).
+project_id = "mentacanela"
+
+[functions.pago]
+# El banco avisa sin sesión de Supabase: lo que vale es su firma, que comprueba la función.
+verify_jwt = false

@@ -2,6 +2,7 @@
    - rawbt: app gratuita de Android que imprime por Bluetooth, wifi o USB. La web le pasa el ticket ya hecho.
    - bluetooth: impresoras Bluetooth de bajo consumo (BLE), sin instalar nada. Chrome en Android, Windows y Mac.
    - serie: impresora emparejada por Bluetooth o por USB-serie, desde Chrome o Edge en un ordenador.
+   - red y usb: impresora con cable de red (puerto 9100) o USB. Solo dentro de la app de Android, que es quien habla con ella (app.js).
    - sistema: la ventana de imprimir de siempre, con cualquier impresora instalada.
    El ticket no es una factura: la factura la hace la caja del local. */
 (function (raiz) {
@@ -27,7 +28,7 @@
     }
     pon('raya');
     pon('par', 'TOTAL', { b: euros(rev.total ?? p.total), g: 1 });
-    pon('txt', p.pago === 'movil' ? (p.pagoDemo ? 'Pago con el móvil (simulado)' : p.pagado ? 'Pagado con el móvil' : 'Pago con el móvil, pendiente') : p.pagado ? 'Cobrado en efectivo' : 'Por cobrar en efectivo');
+    pon('txt', p.pago === 'movil' ? (p.pagoDemo ? 'Pago con el móvil (simulado)' : p.pagoPrueba ? 'PAGO DE PRUEBA: no se ha cobrado' : p.pagado ? `PAGADO con ${(p.pagoMetodo || 'el móvil').replace(/^T/, 't')}${p.pagoAut ? ` (aut. ${p.pagoAut})` : ''}` : 'Pago con el móvil, pendiente') : p.pagado ? 'Cobrado en efectivo' : 'Por cobrar en efectivo');
     if (p.nota) pon('txt', `Nota: ${p.nota}`, { n: 1 });
     if (p.alcohol || (rev.lineas || []).some((l) => l.alcohol)) pon('txt', 'Lleva alcohol: comprobar la edad', { n: 1 });
     pon('raya'); pon('centro', 'Este ticket no es una factura');
@@ -70,10 +71,10 @@
   }
 
   // ---------------------------------------------------------------- por dónde sale
-  const nav = raiz.navigator || {};
+  const nav = raiz.navigator || {}, app = raiz.MCApp;
   const esAndroid = () => /Android/i.test(nav.userAgent || '');
   /** Las vías que puede usar este aparato. La primera vale sin preparar nada. */
-  function vias() { const v = ['sistema']; if (esAndroid()) v.push('rawbt'); if (nav.bluetooth && nav.bluetooth.requestDevice) v.push('bluetooth'); if (nav.serial && nav.serial.requestPort) v.push('serie'); return v; }
+  function vias() { if (app) return ['red', 'usb', 'sistema']; const v = ['sistema']; if (esAndroid()) v.push('rawbt'); if (nav.bluetooth && nav.bluetooth.requestDevice) v.push('bluetooth'); if (nav.serial && nav.serial.requestPort) v.push('serie'); return v; }
   const rawbt = (bytes) => { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return `intent:base64,${raiz.btoa(s)}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;`; };
 
   // Servicios con los que se anuncian las impresoras de tickets BLE más corrientes
@@ -87,25 +88,38 @@
     g.disconnect(); throw new Error('Ese aparato no parece una impresora de tickets.');
   }
   async function abreSerie() { if (!puerto.writable) await conTope(puerto.open({ baudRate: 9600 }), 15000, 'La impresora no contesta. ¿Está encendida y cerca?'); avisa(); }
+  // La app dice qué ha pasado con cada ticket; «enviado» es que algo pudo salir en papel
+  const MOTIVOS = { conexion: 'La impresora no contesta. Mira que esté encendida y con su cable puesto.', papel: 'La impresora no tiene papel.', tapa: 'La impresora tiene la tapa abierta.', averia: 'La impresora da una avería: apágala y enciéndela.', permiso: 'La impresora necesita permiso: pulsa «Conectar la impresora» y acepta.', corte: 'La impresora se ha cortado a mitad del ticket.' };
+  let bien = false;
+  async function conApp(t, { via, ip, clave, repite }, datos) {
+    let r; try { r = await app.pide(t, { destino: { via, ip }, datos, clave, repite }, via === 'usb' ? 60000 : 25000); } catch (e) { bien = false; avisa(); throw e; }
+    if (bien !== !!r.ok) { bien = !!r.ok; avisa(); } if (!r.ok) throw Object.assign(new Error(MOTIVOS[r.motivo] || MOTIVOS.conexion), { enviado: !!r.enviado }); return r;
+  }
+  /** Las impresoras que ve la app: { red: [direcciones], usb: [nombres] }. */
+  async function busca() { const v = (await app.pide('busca')).impresoras || []; return { red: v.filter((x) => x.via === 'red').map((x) => x.ip), usb: v.filter((x) => x.via === 'usb').map((x) => x.nombre) }; }
   /** Pide permiso y conecta. Tiene que salir de un toque de la persona (lo exige el navegador). */
-  async function conectar(via) {
+  async function conectar(via, op = {}) {
+    if (via === 'red' || via === 'usb') { await conApp('estado', { via, ip: op.ip }); return; }
     if (via === 'bluetooth') { const d = await nav.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICIOS }); ble = d; canal = null; d.addEventListener('gattserverdisconnected', () => { if (ble === d) { canal = null; avisa(); } }); await abreBLE(); }
     else if (via === 'serie') { puerto = await nav.serial.requestPort(); await abreSerie(); }
   }
   /** Al abrir el panel: si el permiso de la impresora por serie ya está dado, se conecta sola. */
-  async function recuerda(via) { if (via !== 'serie' || !nav.serial) return; const v = await nav.serial.getPorts(); if (v.length) { puerto = v[0]; await abreSerie(); } }
+  async function recuerda(via, op = {}) { if (via === 'usb' || (via === 'red' && op.ip)) return conectar(via, op); if (via !== 'serie' || !nav.serial) return; const v = await nav.serial.getPorts(); if (v.length) { puerto = v[0]; await abreSerie(); } }
   /** ¿Ya se eligió impresora? Aunque ahora esté apagada, no hay que volver a buscarla. */
-  const elegida = (via) => (via === 'bluetooth' ? !!ble : via === 'serie' ? !!puerto : true);
-  const conectada = (via) => (via === 'bluetooth' ? !!canal : via === 'serie' ? !!(puerto && puerto.writable) : true);
-  async function manda(via, b) {
+  const elegida = (via, op = {}) => (via === 'red' ? !!op.ip : via === 'bluetooth' ? !!ble : via === 'serie' ? !!puerto : true);
+  const conectada = (via) => (via === 'red' || via === 'usb' ? bien : via === 'bluetooth' ? !!canal : via === 'serie' ? !!(puerto && puerto.writable) : true);
+  async function manda(via, b, op) {
+    if (via === 'red' || via === 'usb') { let s = ''; for (const x of b) s += String.fromCharCode(x); return conApp('imprime', { ...op, via }, raiz.btoa(s)); }
+    let va = false; try { // «enviado»: ya había empezado a salir, así que no se repite solo
     if (via === 'bluetooth') {
       if (!ble) throw new Error('Conecta antes la impresora.');
       if (!canal) await abreBLE(); // se apagó o se alejó: se vuelve a conectar sin preguntar
-      for (let i = 0; i < b.length; i += 100) { const x = b.slice(i, i + 100); await conTope(canal.properties.write ? canal.writeValueWithResponse(x) : canal.writeValueWithoutResponse(x), 8000, 'La impresora ha dejado de contestar.'); if (!canal.properties.write) await new Promise((ok) => setTimeout(ok, 25)); }
+      va = true; for (let i = 0; i < b.length; i += 100) { const x = b.slice(i, i + 100); await conTope(canal.properties.write ? canal.writeValueWithResponse(x) : canal.writeValueWithoutResponse(x), 8000, 'La impresora ha dejado de contestar.'); if (!canal.properties.write) await new Promise((ok) => setTimeout(ok, 25)); }
     } else {
       if (!puerto) throw new Error('Conecta antes la impresora.');
-      await abreSerie(); const w = puerto.writable.getWriter(); try { await conTope(w.write(b), 10000, 'La impresora ha dejado de contestar.'); } finally { w.releaseLock(); }
+      await abreSerie(); const w = puerto.writable.getWriter(); va = true; try { await conTope(w.write(b), 10000, 'La impresora ha dejado de contestar.'); } finally { w.releaseLock(); }
     }
+    } catch (e) { throw Object.assign(e, { enviado: va }); }
   }
   /** La ventana de imprimir: el ticket se pinta como texto en #ticket y el papel se ajusta a su largo. */
   let quita = () => {};
@@ -119,12 +133,12 @@
     quita = () => { d.body.classList.remove('con-ticket'); z.replaceChildren(); if (n >= 0) hoja.deleteRule(n); for (const e of ['pointerdown', 'keydown']) d.removeEventListener(e, quita, true); quita = () => {}; };
     raiz.print(); for (const e of ['pointerdown', 'keydown']) d.addEventListener(e, quita, true);
   }
-  /** Imprime. Un ticket detrás de otro: dos a la vez saldrían mezclados. */
-  function imprimir(ls, { via = 'sistema', ancho = 80, tildes = true } = {}) {
+  /** Imprime. Un ticket detrás de otro: dos a la vez saldrían mezclados. «clave» es el pedido: la app no lo saca dos veces si no se le dice «repite». */
+  function imprimir(ls, { via = 'sistema', ancho = 80, tildes = true, ip = '' } = {}, { clave, repite } = {}) {
     if (via === 'sistema') { sistema(ls, ancho); return Promise.resolve(); }
     const b = escpos(ls, { ancho, tildes });
     if (via === 'rawbt') { raiz.location.href = rawbt(b); return Promise.resolve(); }
-    const r = cola.then(() => manda(via, b)); cola = r.catch(() => {}); return r;
+    const r = cola.then(() => manda(via, b, { ip, clave, repite })); cola = r.catch(() => {}); return r;
   }
-  raiz.MCTicket = { lineas, prueba, bytesDe, escpos, rawbt, vias, conectar, recuerda, elegida, conectada, imprimir, alCambiar: (f) => { avisa = f; } };
+  raiz.MCTicket = { lineas, prueba, bytesDe, escpos, rawbt, vias, busca, conectar, recuerda, elegida, conectada, imprimir, alCambiar: (f) => { avisa = f; } };
 })(typeof window !== 'undefined' ? window : globalThis);

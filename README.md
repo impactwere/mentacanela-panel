@@ -9,7 +9,9 @@ Pantalla para la barra (tablet, ordenador o el propio TPV) y para el móvil del 
   «Editar» en cada producto abre su ficha (foto, nombre, precio, descripción, los 14 alérgenos con iconos, agotado y visible) y
   la publica al guardar. Los iconos y las fotos (`img/iconos`, `img/fotos`) los copia `construir.py --panel` desde la web.
 - **Tomar nota**: el camarero apunta el pedido de quien no usa el móvil (toda la carta, buscador y «Lo de siempre») y llega a Comandas.
-- **Tickets**: botón «Ticket» en cada comanda, por la app RawBT, Bluetooth, impresora emparejada o la ventana de imprimir (`ticket.js`). No son facturas.
+- **Tickets**: solos con cada pedido o con el botón «Ticket», por cable de red o USB (con la app de Android), Bluetooth, RawBT, impresora emparejada o la ventana de imprimir (`ticket.js`). No son facturas.
+- **Sin navegador**: la app de Android (`APP_mentacanela-app`) abre este mismo panel en el terminal de la barra y le da la impresora (`app.js`).
+- **Pago con el móvil** en la versión real: Redsys (`supabase/functions/pago/`). El pedido llega a la barra cuando el banco confirma. Ver `PANEL.md`.
 - **Este aparato** (en Ajustes): tamaño de la letra, impresora y datos de la pantalla. Se puede instalar como aplicación (`manifest.webmanifest`).
 - **Mesas y QR**: un QR por mesa (y uno de barra) listo para imprimir en A4.
 - **Ajustes**: horario (dos tramos por día), número de mesas, hora de los desayunos y formas de pago.
@@ -45,6 +47,8 @@ PGLITE=<carpeta> node pruebas/ataques.mjs 1 3000                                
 PGLITE=<la misma> CHROME=<chrome.exe> node pruebas/simula.mjs --semilla 1 --clientes 6                         # jornada simulada: clientes torpes y dos personas en el panel
 PGLITE=<carpeta con @electric-sql/pglite@0.3> node pruebas/supabase.mjs                                         # SQL en PostgreSQL (85)
 PGLITE=<la misma> node pruebas/copia.mjs                                                                   # copia cifrada, restauración y permisos (29)
+PGLITE=<la misma> node pruebas/pago.mjs                                                                    # el pago entero con un banco de mentira: firmas falsas, dobles, importes, devoluciones, permisos (52)
+PGLITE=<la misma> CHROME=<chrome.exe> node pruebas/pago-web.mjs                                            # un cliente paga en la carta: aceptado, denegado, tarde, atrás, a efectivo, sin red, respuesta perdida
 node pruebas/al-dia.mjs                                                                                     # librerías originales, sin fallos conocidos y si hay versión nueva
 node pruebas/antes-de-abrir.mjs                                                                             # ¿se puede abrir la versión real? En la demo dice que no
 ```

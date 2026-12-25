@@ -67,39 +67,80 @@ contraseñas no están en la copia; los permisos y las claves de los QR, sí) y 
 **Perder el móvil u olvidar la contraseña:** comprobar por teléfono que es esa persona, borrar su cuenta en Authentication → Users y crearla
 otra vez con una provisional. El permiso va por correo, así que no hay que tocar nada más: al entrar pondrá su contraseña y su código nuevos.
 
+## Pago con el móvil (Redsys)
+
+El cliente pulsa «Pedir y pagar», paga en la página del banco (tarjeta, Bizum, Google Pay y Apple Pay, según lo que tenga contratado el
+local) y vuelve a la carta. **El pedido no llega a la barra hasta que el banco confirma el cobro con su firma.** La tarjeta no pasa por
+nosotros. Piezas: `pasarela` y `pagos` en `instalar.sql`, la función `supabase/functions/pago/` y la carta (`web.js`).
+
+| Qué pasa | Qué ve el cliente | Qué ve la barra |
+|---|---|---|
+| Paga | «Pedido enviado», ya pagado | La comanda, con «Bizum · pagado» o «Tarjeta · pagado», y el ticket con la autorización |
+| El banco dice que no | Por qué, y dos botones: probar otra vez o pagar en efectivo | Nada, hasta que pague o lo pase a efectivo |
+| Se va sin pagar | A los pocos segundos, «Tu pedido está sin pagar» y los mismos dos botones | Nada. Se borra solo al día siguiente |
+| El banco tarda en confirmar | «Comprobando tu pago», sin botones para no pagar dos veces. A los 45 segundos puede cerrar y ver la carta; se sigue comprobando | El pedido, en cuanto se confirma |
+| Se cobra algo que no se va a servir (anulado, pagado dos veces, otro importe) | — | Aviso fijo arriba: cuánto hay que devolver y el número de operación. La devolución se hace en la web del banco; el botón solo quita el aviso, y solo un encargado |
+
+**Encenderlo:**
+
+1. El dueño pide a su banco un **TPV virtual (Redsys)** con conexión por **redirección**, firma **HMAC_SHA512_V2** y notificación en línea.
+   Que pregunte por Bizum y por Google Pay y Apple Pay. El banco da: número de comercio (FUC), terminal y clave.
+2. Con la herramienta de Supabase, desde esta carpeta: `supabase functions deploy pago --project-ref <ref>` y
+   `supabase secrets set WEB_URL=https://<carta>/ REDSYS_CLAVE=<clave del banco> --project-ref <ref>`. La clave solo vive ahí.
+3. **Primero en pruebas** (no cobra): en el SQL Editor, `update public.pasarela set activa = true, prueba = true;`, marcar «Con el móvil» en
+   Ajustes y pagar un pedido con una tarjeta de pruebas de Redsys. En la comanda sale «PRUEBA · no cobrado».
+4. **De verdad:** `update public.pasarela set prueba = false, comercio = '<FUC>', terminal = '<terminal>';` y pagar un café con una tarjeta
+   propia. Comprobar la comanda, el ticket y el cobro en la web del banco, y devolverlo desde allí.
+5. Rellenar el apartado del pago en la privacidad de la carta y volver a pasar `pruebas/antes-de-abrir.mjs`.
+
+**Apagarlo al momento** si algo va mal: `update public.pasarela set activa = false;`, o desmarcar «Con el móvil» en Ajustes. Lo ya cobrado se sigue confirmando.
+
 ## La pantalla de la barra y la impresora
 
-El local tiene un terminal **Sunmi T3** (Android, pantalla de 15,6", **sin impresora dentro**) que usa con Epos Now. El panel está
-probado a sus dos tamaños posibles, 1920 y 1280 puntos de ancho, en tablets de 10" y en el móvil, pero **no en el terminal de verdad**.
-Allí hay que mirar, por este orden:
+**Lo que tiene el local:** un terminal **Sunmi T3** (Android de Sunmi, SUNMI OS 4, 15,6", sin navegador ni impresora dentro) que usa con Epos Now, y una
+impresora **Epos Now POS80GXa**: 80 mm, ESC/POS, con **USB, serie y cable de red. No tiene Bluetooth.**
 
-1. **Que deje abrir Chrome** y entrar en la dirección del panel. Puede venir bloqueado por Epos Now: no se intenta saltar el bloqueo;
-   se les pide a ellos que lo permitan, o se pone el panel en una tablet aparte.
-2. En **Ajustes → Este aparato → Datos de este aparato** sale la pantalla, la versión del navegador y por dónde puede imprimir.
+**Cómo se usa: con la app de Android** (`APP_mentacanela-app`, su `LEEME.md` tiene la instalación paso a paso). Es este mismo panel, sin navegador, y además:
+
+- Habla con la impresora por el cable de red (puerto 9100, el mismo que usa Epos Now) o por USB.
+- Sigue recibiendo e imprimiendo pedidos con Epos Now delante, y avisa por encima.
+- Si la impresora está apagada, sin papel o abierta, lo dice, guarda los tickets y los imprime cuando vuelve. Si se corta a mitad, no lo repite sola: pide que alguien lo mire. Si se va la luz, al volver salen los que faltaban y ninguno dos veces: la app los apunta en disco.
+- El panel se actualiza solo, como la web. La app solo hay que cambiarla si cambia la propia app.
+
+En **Ajustes → Este aparato**: «Buscar la impresora», «Imprimir una prueba» y marcar «Imprimir automáticamente cada pedido nuevo».
+
+**Por comprobar allí**, porque no se ha podido probar en su aparato ni con su impresora: que Epos Now no tenga bloqueada la instalación de
+aplicaciones (si lo está no se intenta saltar: se les pide que lo permitan, o se pone la app en una tablet Android aparte) y que la impresora
+atienda a los dos programas por red. La app está probada en un Android 13 sin navegador y con una impresora de mentira que contesta igual.
+
+**En otros aparatos** (una tablet o un ordenador con navegador) el panel se abre en su dirección, como siempre:
+
+1. En **Ajustes → Este aparato → Datos de este aparato** sale la pantalla, la versión del navegador y por dónde puede imprimir.
    Con una foto de eso sabemos lo que falta por saber.
-3. Menú de Chrome → «Añadir a pantalla de inicio»: se abre como una aplicación, sin la barra del navegador. También hay «Pantalla completa».
-4. El tamaño de la letra se elige en Ajustes. En automático, a 1920 puntos sale un 25 % más grande.
+2. Menú de Chrome → «Añadir a pantalla de inicio»: se abre como una aplicación, sin la barra del navegador. También hay «Pantalla completa».
+3. El tamaño de la letra se elige en Ajustes. En automático, a 1920 puntos sale un 25 % más grande.
 
 **Tomar nota:** para quien no pide con su móvil. Sirve en la barra y en el móvil de cada camarero, que entra al panel con **su propia
 cuenta de camarero** (paso 3). El pedido pasa por la misma comprobación que los de los clientes (precios, agotados, horario y frenos) y lleva la
 clave de su mesa. Lo que más se apunta en ese aparato sale primero.
 
-**Tickets:** botón «Ticket» en cada comanda. Es un resumen del pedido, **no una factura**: la factura la hace su caja. Hay que comprar
-una impresora de tickets que entienda **ESC/POS**, de 80 mm. Se elige cómo imprime en Ajustes, y cada aparato puede ir distinto:
+**Tickets:** botón «Ticket» en cada comanda. Es un resumen del pedido, **no una factura**: la factura la hace su caja.
+Se elige cómo imprime en Ajustes, y cada aparato puede ir distinto:
 
 | Cómo imprime | Dónde | Imprime sola cada pedido | Notas |
 |---|---|---|---|
+| **Cable de red** | La app de Android | Sí, y se reconecta sola | La de este local. No estorba a la caja: las dos usan la misma impresora |
+| **USB** | La app de Android | Sí | Si la caja también la usa por USB, se la quitan una a otra |
 | App **RawBT** | Android (el terminal, tablets, móviles) | No: hay que tocar «Ticket» | Se instala de Google Play y se empareja la impresora en ella (Bluetooth, wifi o USB). La más compatible |
 | **Bluetooth directo** | Chrome en Android, Windows o Mac | Sí | Solo impresoras **BLE**. Tras recargar el panel hay que volver a conectarla |
 | **Emparejada con el ordenador** | Chrome o Edge en ordenador | Sí, y se reconecta sola | Bluetooth normal o USB que se instale como puerto COM |
 | **Ventana de imprimir** | Todos | No | La de salida. Cualquier impresora instalada; pide confirmar cada ticket |
 
-Antes de comprarla: comprobar que el terminal deja instalar RawBT y preguntar a la tienda si es «ESC/POS» y «BLE» (si la quieren sola).
-**Ninguna vía está probada con una impresora real**: `pruebas/tablet.mjs` comprueba lo que sale del panel con una de mentira.
+**Ninguna vía está probada con una impresora real**: `pruebas/tablet.mjs` y las pruebas de la app comprueban lo que sale con una de mentira.
 
 ## Qué protege la base de datos (probado en `pruebas/supabase.mjs`)
 
-- La web (clave anon) solo puede leer la carta y llamar a `crear_pedido` y `ver_pedido` (con el token de su pedido). Los avisos de mesa ya no existen en la base de datos.
+- La web (clave anon) solo puede leer la carta y llamar a `crear_pedido`, `pasarela_estado` y, con el token de su pedido, `ver_pedido` y `pago_a_efectivo`. Los avisos de mesa ya no existen en la base de datos.
 - `crear_pedido` recalcula cada precio con la carta guardada: opciones obligatorias, máximos, suplementos, agotados, ocultos,
   desayunos hasta su hora, mesas que existen. El total que mande el móvil no se usa.
 - Cerrado según el horario del panel: no entra ningún pedido (por eso el horario tiene que estar confirmado antes de abrir).
@@ -125,7 +166,8 @@ Antes de comprarla: comprobar que el terminal deja instalar RawBT y preguntar a 
 - Cada cambio de carta guarda la versión anterior (últimas 60) en `carta_historial` (se mira en el SQL Editor).
 - GraphQL, que Supabase puede traer encendido, se quita al instalar: no se usa y enseña cómo está hecha la base de datos.
 - **Al día:** `node pruebas/al-dia.mjs` una vez al mes: librerías originales, sin fallos conocidos y si hay versión nueva.
-- Pago con el móvil: **rechazado** hasta que haya pasarela real (Redsys con su TPV virtual, como `SERVIDOR_aj7-servidor`).
+- Pago con el móvil: **rechazado** mientras `pasarela` esté apagada. Encendida, solo la función «pago» puede dar un cobro por bueno, y solo con la
+  firma del banco, el importe, el comercio y el terminal correctos. La clave de pruebas de Redsys, que es pública, no vale para pagos de verdad.
 
 ## Si algo se cae en pleno servicio
 
@@ -134,7 +176,8 @@ Antes de comprarla: comprobar que el terminal deja instalar RawBT y preguntar a 
 | Se va la wifi del local | El panel pone «Sin conexión» y conserva las comandas; al cliente le dice que no se ha enviado | Tomar nota a mano. Al volver, el panel se pone al día solo: no hace falta recargar |
 | Supabase no responde | Lo mismo | Lo mismo; mirar https://status.supabase.com y avisar a ImpactWere |
 | El panel pide entrar otra vez | Un mensaje dice por qué (inactividad, 16 horas, sesión anulada) | Entrar con contraseña y código; los pedidos de las últimas 12 horas siguen ahí |
-| No sale un ticket | Un aviso dice de qué pedido y arriba aparece «Conectar la impresora» | Mirar que esté encendida y con papel, conectar y tocar «Ticket» en esa comanda |
+| No sale un ticket | Arriba dice cuántos faltan y por qué | Arreglar lo que diga (papel, tapa, cable): salen solos. Si dice que uno salió a medias, tocar «Ticket» en esa comanda |
+| El banco falla o está caído | Al cliente le ofrece pagar en efectivo | Cobrar en la barra. Si dura, desmarcar «Con el móvil» en Ajustes |
 | Se rompe la tablet | — | Entrar desde cualquier otro ordenador o tablet con la misma cuenta |
 | Se pierde o la roban | — | Quitar el permiso (`delete from public.admins …`) y cambiar la contraseña |
 | Alguien abusa con la foto de un QR | Pedidos falsos de una mesa | Anularlos, cambiar la clave de esa mesa y reimprimir su QR |
@@ -142,8 +185,7 @@ Antes de comprarla: comprobar que el terminal deja instalar RawBT y preguntar a 
 
 ## Pendiente para la versión real
 
-- Pasarela Redsys (servidor o Edge Function que cree el pedido como «pendiente de pago» y lo marque pagado solo con la
-  notificación firmada del banco).
+- El TPV virtual de Redsys a nombre del local (lo pide el dueño a su banco) y encender el pago con el móvil (arriba).
 - Envío de cada pedido a su TPV **Epos Now** por su API (necesita su «API Device» de Back Office → Web Integrations).
 - **Copia de seguridad:** encenderla (arriba) y ensayar una restauración en un proyecto de Supabase. Probada en local de punta a punta, no allí.
 - Comprobar tras instalar que la limpieza está programada: `select jobname, schedule from cron.job;`
