@@ -150,7 +150,7 @@
         if (!r.ok) throw Object.assign(new Error(j.message || 'No se ha podido enviar el pedido'), { motivo: j.code === 'P0001' });
         // un «200» sin pedido dentro (la página de una wifi, un servidor a medio caer) no es un pedido: sin código no se confirma nada
         if (!j || !j.id || !/^[A-Z0-9]{5}$/.test(j.codigo || '') || !(Number(j.total) > 0)) throw new Error('Respuesta no válida');
-        return { id: j.id, codigo: j.codigo, token: j.token, total: Number(j.total), repetido: j.repetido === true };
+        return { id: j.id, codigo: j.codigo, token: j.token, total: Number(j.total), repetido: j.repetido === true, esperando: j.esperando === true, pagado: j.pagado === true };
       }
       // id y código pueden venir del intento anterior: si la respuesta se perdió pero el pedido llegó, el reintento no lo duplica
       const ev = { t: 'pedido', id: /^[0-9a-f-]{36}$/.test(p.id || '') ? p.id : raiz.MC.uuid(), codigo: /^[A-Z0-9]{5}$/.test(p.codigo || '') ? p.codigo : raiz.MC.codigo(), mesa: p.mesa, pago: p.pago, nota: p.nota || '', total: p.total, alcohol: !!p.alcohol, pagoDemo: !!p.pagoDemo, metodo: ['tarjeta', 'bizum', 'wallet'].includes(p.metodo) ? p.metodo : '',
@@ -158,10 +158,22 @@
       await emite(ev);
       return { id: ev.id, codigo: ev.codigo, token: null, total: ev.total };
     }
+    // ---------------------------------------------------------------- pago con el móvil (solo en la versión real; en la demo es simulado)
+    const llama = async (ruta, datos) => {
+      const s = cfg.supabase, r = await pide(`${s.url}${ruta}`, { method: 'POST', headers: { apikey: s.clave, Authorization: `Bearer ${s.clave}`, 'Content-Type': 'application/json' }, body: JSON.stringify(datos) }, 12000);
+      const j = await r.json().catch(() => null); if (!r.ok || !j) throw Object.assign(new Error((j && (j.motivo || j.message)) || 'Sin respuesta'), { motivo: !!j && (!!j.motivo || j.code === 'P0001') }); return j;
+    };
+    const pago = modo !== 'supabase' ? null : {
+      estado: () => llama('/rest/v1/rpc/pasarela_estado', {}),
+      abre: (p) => llama('/functions/v1/pago/abrir', { id: p.id, token: p.token }),
+      vuelta: (campos) => llama('/functions/v1/pago/vuelta', campos),
+      mira: (p) => llama('/rest/v1/rpc/ver_pedido', { p_id: p.id, p_token: p.token }),
+      aEfectivo: (p) => llama('/rest/v1/rpc/pago_a_efectivo', { p_id: p.id, p_token: p.token }),
+    };
     // ---------------------------------------------------------------- acciones del panel (demo y local)
     const cambiarEstado = (id, estado, extra = {}) => emite(Object.assign({ t: 'estado', id, estado }, extra));
     const sinRed = () => remoto && !conectado;
-    return { modo, canal, escuchar, cargarCarta, publicarCarta, alCambiarCarta, enviarPedido, cambiarEstado, sinRed };
+    return { modo, canal, escuchar, cargarCarta, publicarCarta, alCambiarCarta, enviarPedido, cambiarEstado, sinRed, pago };
   }
   raiz.MCEnlace = { crear };
 })(typeof window !== 'undefined' ? window : globalThis);

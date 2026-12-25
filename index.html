@@ -130,6 +130,8 @@
   </header>
   <p class="demo-aviso" id="demoAviso" hidden>Demo · Usa datos de prueba. Escanea el QR de «Probar con el móvil» con cualquier móvil y pide.</p>
   <p class="demo-aviso aviso-clave" id="claveAviso" role="alert" hidden><span></span> <button type="button" class="btn btn-peq btn-2" data-cambia-clave>Cambiar mi contraseña</button></p>
+  <p class="demo-aviso aviso-clave" id="ticketAviso" role="alert" hidden><span></span> <button type="button" class="btn btn-peq btn-2" id="ticketYa">Probar ahora</button></p>
+  <div id="devolver" role="alert"></div>
 
 
   <!-- Comandas -->
@@ -229,6 +231,8 @@
         <label class="campo"><span>Ancho del papel</span><select id="apAncho"><option value="80">80 mm (el normal)</option><option value="58">58 mm (estrecho)</option></select></label>
       </div>
       <p class="ayuda" id="apAyuda"></p>
+      <label class="campo ap-ip" id="apIpL" hidden><span>Dirección de la impresora</span><input type="text" id="apIp" inputmode="decimal" maxlength="15" placeholder="192.168.1.50" autocomplete="off"></label>
+      <div class="ap-botones" id="apHalladas"></div>
       <label class="check" id="apAutoL"><input type="checkbox" id="apAuto"> Imprimir automáticamente cada pedido nuevo</label>
       <label class="check" id="apTildesL"><input type="checkbox" id="apSinTildes"> Las tildes salen mal: imprimir sin ellas</label>
       <div class="ap-botones">
@@ -253,6 +257,7 @@
       <fieldset class="caja-in"><legend>Formas de pago que ofrece la web</legend>
         <label class="check"><input type="checkbox" id="ajEfectivo"> En efectivo al camarero</label>
         <label class="check"><input type="checkbox" id="ajMovil"> Con el móvil (tarjeta, Bizum, Apple/Google Pay)</label>
+        <p class="ayuda" id="ajMovilAviso" hidden></p>
       </fieldset>
     </section>
     <p class="ayuda">El horario y los pedidos se guardan con el botón «Guardar cambios» de abajo.</p>
@@ -328,6 +333,7 @@
 <script src="enlace.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="vendor/supabase.js"></script>
+<script src="app.js"></script>
 <script src="ticket.js"></script>
 <script src="panel.js"></script>
 </body>

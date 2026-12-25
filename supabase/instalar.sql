@@ -139,14 +139,19 @@ create table if not exists public.pedidos (
   creado timestamptz not null default now()
 );
 create index if not exists pedidos_creado on public.pedidos (creado desc);
+-- esperando: se va a pagar con el móvil y el banco aún no lo ha confirmado. Hasta entonces la barra no lo ve ni lo prepara.
+alter table public.pedidos add column if not exists esperando boolean not null default false;
+alter table public.pedidos add column if not exists pago_metodo text;
+alter table public.pedidos add column if not exists pago_aut text;
+alter table public.pedidos add column if not exists pago_prueba boolean not null default false;
 -- los avisos de mesa se quitaron de la web: lo que no se usa no se deja abierto
 drop function if exists public.crear_aviso(text, text);
 drop table if exists public.avisos;
 alter table public.pedidos enable row level security;
 drop policy if exists pedidos_panel on public.pedidos;
-create policy pedidos_panel on public.pedidos for select to authenticated using (public.es_admin());
+create policy pedidos_panel on public.pedidos for select to authenticated using (public.es_admin() and not esperando);
 drop policy if exists pedidos_panel_cambia on public.pedidos;
-create policy pedidos_panel_cambia on public.pedidos for update to authenticated using (public.es_admin()) with check (public.es_admin());
+create policy pedidos_panel_cambia on public.pedidos for update to authenticated using (public.es_admin() and not esperando) with check (public.es_admin());
 revoke all on public.pedidos from anon, authenticated;
 grant select on public.pedidos to authenticated;
 grant update (estado, pagado) on public.pedidos to authenticated;   -- el panel no puede tocar precios ni líneas
@@ -228,7 +233,7 @@ begin
   if octet_length(coalesce(p_lineas::text, '')) > 60000 then raise exception 'Pedido vacío o demasiado largo'; end if;
   if p_id is not null then
     select * into nuevo from public.pedidos where id = p_id;
-    if found then return jsonb_build_object('id', nuevo.id, 'codigo', nuevo.codigo, 'token', nuevo.token, 'total', nuevo.total, 'repetido', true); end if;
+    if found then return jsonb_build_object('id', nuevo.id, 'codigo', nuevo.codigo, 'token', nuevo.token, 'total', nuevo.total, 'repetido', true, 'esperando', nuevo.esperando, 'pagado', nuevo.pagado); end if;
   end if;
   select datos into d from public.carta where id = 1;
   if d is null then raise exception 'La carta aún no está configurada'; end if;
@@ -236,8 +241,8 @@ begin
   if not public.mesa_valida(coalesce(p_mesa, ''), d) then raise exception 'Mesa no válida'; end if;
   if p_mesa <> 'barra' then p_mesa := p_mesa::int::text; end if; -- «01» es la mesa 1 (si no, se saltaría el freno por mesa)
   if not exists (select 1 from public.mesas_claves where mesa = p_mesa and clave = p_clave) then raise exception 'Para pedir, escanea el QR de tu mesa'; end if;
-  if p_pago not in ('efectivo', 'movil') or coalesce((d -> 'pagos' ->> p_pago)::boolean, false) is not true then raise exception 'Forma de pago no disponible'; end if;
-  if p_pago = 'movil' then raise exception 'El pago con el móvil aún no está activo'; end if; -- se activa con la pasarela (Redsys)
+  if p_pago not in ('efectivo', 'movil') or (coalesce((d -> 'pagos' ->> p_pago)::boolean, false) is not true and not (p_pago = 'efectivo' and public.es_admin())) then raise exception 'Forma de pago no disponible'; end if;
+  if p_pago = 'movil' and not coalesce((select activa from public.pasarela where id = 1), false) then raise exception 'El pago con el móvil no está activo'; end if;
   if jsonb_typeof(p_lineas) <> 'array' or jsonb_array_length(p_lineas) not between 1 and 40 then raise exception 'Pedido vacío o demasiado largo'; end if;
   if char_length(coalesce(p_nota, '')) > 300 then raise exception 'La nota es demasiado larga'; end if;
   -- freno a abusos: 15 pedidos por mesa cada 10 minutos (un grupo puede pedir cada uno desde su móvil), 60 en la barra, que la
@@ -291,19 +296,130 @@ begin
     raise exception 'Los precios han cambiado: ahora son % €. Revisa el pedido y vuelve a enviarlo', replace(to_char(round(total, 2), 'FM99990.00'), '.', ',');
   end if;
   for i in 1..5 loop cod := cod || substr(alfabeto, 1 + floor(random() * length(alfabeto))::int, 1); end loop;
-  insert into public.pedidos (id, codigo, mesa, pago, nota, lineas, total, alcohol)
-       values (coalesce(p_id, gen_random_uuid()), cod, p_mesa, p_pago, public.nota_limpia(p_nota), lineas, round(total, 2), hay_alcohol) on conflict (id) do nothing returning * into nuevo;
+  insert into public.pedidos (id, codigo, mesa, pago, nota, lineas, total, alcohol, esperando)
+       values (coalesce(p_id, gen_random_uuid()), cod, p_mesa, p_pago, public.nota_limpia(p_nota), lineas, round(total, 2), hay_alcohol, p_pago = 'movil') on conflict (id) do nothing returning * into nuevo;
   if nuevo.id is null then -- dos envíos a la vez del mismo
     select * into nuevo from public.pedidos where id = p_id;
-    return jsonb_build_object('id', nuevo.id, 'codigo', nuevo.codigo, 'token', nuevo.token, 'total', nuevo.total, 'repetido', true);
+    return jsonb_build_object('id', nuevo.id, 'codigo', nuevo.codigo, 'token', nuevo.token, 'total', nuevo.total, 'repetido', true, 'esperando', nuevo.esperando, 'pagado', nuevo.pagado);
   end if;
   return jsonb_build_object('id', nuevo.id, 'codigo', nuevo.codigo, 'token', nuevo.token, 'total', nuevo.total);
+end $$;
+
+-- ------------------------------------------------------------------ pago con el móvil (Redsys, el TPV virtual del banco)
+-- La tarjeta se escribe en la página del banco: aquí no llega nunca. El pedido se guarda «esperando» y no lo ve la barra hasta que el
+-- banco confirma el cobro con su firma. La firma la comprueba la función supabase/functions/pago, que es la única que puede llamar a
+-- pago_abre, pago_prueba y pago_resuelve. La clave del comercio está en los secretos de esa función, no aquí.
+--   Encender:  update public.pasarela set activa = true, prueba = false, comercio = '<9 cifras>', terminal = '1';
+--   En pruebas (prueba = true) no se cobra nada: el panel y el ticket dicen «PRUEBA». Nunca con clientes: la clave de pruebas es pública.
+create table if not exists public.pasarela (
+  id int primary key default 1 check (id = 1), activa boolean not null default false, prueba boolean not null default true,
+  comercio text not null default '999008881' check (comercio ~ '^[0-9]{9}$'), terminal text not null default '1' check (terminal ~ '^[0-9]{1,3}$')
+);
+insert into public.pasarela (id) values (1) on conflict (id) do nothing;
+alter table public.pasarela enable row level security;
+revoke all on public.pasarela from anon, authenticated;
+create or replace function public.pasarela_estado() returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('activa', activa, 'prueba', prueba) from public.pasarela where id = 1;
+$$;
+
+-- Un intento de pago por fila. Sin datos de la tarjeta ni del cliente: número de operación, importe y lo que contestó el banco.
+create table if not exists public.pagos (
+  numero text primary key check (numero ~ '^[0-9]{12}$'), pedido uuid references public.pedidos (id) on delete set null, codigo text not null,
+  cent int not null check (cent > 0), prueba boolean not null, comercio text not null, terminal text not null,
+  estado text not null default 'abierto' check (estado in ('abierto', 'denegado', 'pagado', 'devolver', 'devuelto')),
+  motivo text not null default '', respuesta text, autorizacion text, metodo text, creado timestamptz not null default now(), resuelto timestamptz
+);
+create index if not exists pagos_pedido on public.pagos (pedido);
+alter table public.pagos enable row level security;
+revoke all on public.pagos from anon, authenticated;
+grant select on public.pagos to authenticated;
+drop policy if exists pagos_panel on public.pagos;
+create policy pagos_panel on public.pagos for select to authenticated using (public.es_admin());
+
+-- Empieza un pago: comprueba que el pedido es de quien paga (su token) y da el importe de la base de datos, no el del móvil.
+create or replace function public.pago_abre(p_id uuid, p_token uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.pedidos; c public.pasarela; n text;
+begin
+  select * into c from public.pasarela where id = 1;
+  if not coalesce(c.activa, false) then raise exception 'El pago con el móvil no está activo'; end if;
+  select * into p from public.pedidos where id = p_id and token = p_token for update;
+  if p.id is null then raise exception 'No encontramos ese pedido'; end if;
+  if p.pagado then return jsonb_build_object('pagado', true); end if;
+  if not p.esperando then raise exception 'Ese pedido ya está en la barra: págalo allí'; end if;
+  if p.creado < now() - interval '30 minutes' then raise exception 'Ha pasado demasiado tiempo: vuelve a hacer el pedido'; end if;
+  if (select count(*) from public.pagos where pedido = p.id) >= 10 then raise exception 'Demasiados intentos: paga en efectivo o pídeselo al camarero'; end if;
+  loop -- 12 cifras que no se repiten nunca en el mismo comercio: el día y un número al azar
+    n := lpad(((extract(epoch from now())::bigint / 86400) % 10000)::text, 4, '0') || lpad(floor(random() * 1e8)::bigint::text, 8, '0');
+    exit when not exists (select 1 from public.pagos where numero = n);
+  end loop;
+  insert into public.pagos (numero, pedido, codigo, cent, prueba, comercio, terminal) values (n, p.id, p.codigo, round(p.total * 100)::int, c.prueba, c.comercio, c.terminal);
+  return jsonb_build_object('numero', n, 'cent', round(p.total * 100)::int, 'comercio', c.comercio, 'terminal', c.terminal, 'prueba', c.prueba, 'codigo', p.codigo, 'mesa', p.mesa);
+end $$;
+
+-- Con qué clave hay que comprobar la firma de un aviso: la de pruebas nunca vale para un pago de verdad.
+create or replace function public.pago_prueba(p_numero text) returns boolean language sql stable security definer set search_path = public as $$
+  select prueba from public.pagos where numero = p_numero;
+$$;
+
+-- Lo que contesta el banco, con la firma ya comprobada. Se puede repetir (el aviso llega a veces dos veces, y otra más cuando el cliente
+-- vuelve a la carta): solo cuenta una. Si el cobro no se puede casar con un pedido, queda en «devolver» y el panel lo dice.
+create or replace function public.pago_resuelve(p_numero text, p_cent int, p_moneda text, p_comercio text, p_terminal text, p_respuesta text, p_aut text, p_metodo text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare g public.pagos; p public.pedidos; pega text := '';
+begin
+  select * into g from public.pagos where numero = p_numero for update;
+  if g.numero is null then return jsonb_build_object('ok', false); end if;
+  if g.estado in ('pagado', 'devolver', 'devuelto') then return jsonb_build_object('ok', true, 'estado', g.estado, 'repetido', true); end if; -- un «no» que llega tarde no quita un «sí»
+  if p_respuesta is null or p_respuesta !~ '^[0-9]{1,4}$' or p_respuesta::int > 99 then -- de 0000 a 0099: autorizado
+    update public.pagos set estado = 'denegado', respuesta = left(p_respuesta, 8), resuelto = now() where numero = p_numero;
+    return jsonb_build_object('ok', true, 'estado', 'denegado');
+  end if;
+  select * into p from public.pedidos where id = g.pedido for update;
+  if p_cent is distinct from g.cent or p_moneda is distinct from '978' or p_comercio is distinct from g.comercio or ltrim(p_terminal, '0') is distinct from ltrim(g.terminal, '0') then pega := 'el importe no es el del pedido';
+  elsif p.id is null then pega := 'el pedido ya no existe';
+  elsif p.pagado then pega := 'el pedido ya estaba pagado';
+  elsif p.estado = 'cancelado' then pega := 'el pedido está anulado'; end if;
+  update public.pagos set estado = case when pega = '' then 'pagado' else 'devolver' end, motivo = pega, respuesta = p_respuesta, autorizacion = left(p_aut, 12), metodo = left(p_metodo, 20), resuelto = now() where numero = p_numero;
+  insert into public.registro (quien, que, detalle) values ('banco', case when pega = '' then 'pago confirmado' else 'pago para devolver' end, jsonb_build_object('numero', g.numero, 'codigo', g.codigo, 'cent', p_cent, 'prueba', g.prueba, 'motivo', pega));
+  if pega = '' then update public.pedidos set pagado = true, esperando = false, pago = 'movil', pago_metodo = left(p_metodo, 20), pago_aut = left(p_aut, 12), pago_prueba = g.prueba where id = p.id; end if;
+  return jsonb_build_object('ok', true, 'estado', case when pega = '' then 'pagado' else 'devolver' end);
+end $$;
+
+-- El cliente cambia de idea o su tarjeta no va: el mismo pedido pasa a la barra para pagarlo en efectivo.
+create or replace function public.pago_a_efectivo(p_id uuid, p_token uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.pedidos;
+begin
+  select * into p from public.pedidos where id = p_id and token = p_token for update;
+  if p.id is null then raise exception 'No encontramos ese pedido'; end if;
+  if p.esperando then
+    if not coalesce((select (datos -> 'pagos' ->> 'efectivo')::boolean from public.carta where id = 1), false) then raise exception 'Aquí solo se paga con el móvil: prueba con otra tarjeta o pídeselo al camarero'; end if;
+    if p.creado < now() - interval '30 minutes' then raise exception 'Ha pasado demasiado tiempo: vuelve a hacer el pedido'; end if;
+    update public.pedidos set pago = 'efectivo', esperando = false where id = p.id returning * into p;
+  end if;
+  return jsonb_build_object('estado', p.estado, 'pagado', p.pagado, 'esperando', p.esperando);
+end $$;
+
+-- Anular un pedido que ya está cobrado no devuelve el dinero: queda apuntado hasta que alguien lo devuelva en el TPV virtual del banco.
+create or replace function public.pago_anulado() returns trigger language plpgsql security definer set search_path = public as $$
+begin update public.pagos set estado = 'devolver', motivo = 'el pedido se ha anulado' where pedido = new.id and estado = 'pagado'; return null; end $$;
+drop trigger if exists pedidos_anulado_t on public.pedidos;
+create trigger pedidos_anulado_t after update on public.pedidos for each row when (new.estado = 'cancelado' and old.estado <> 'cancelado') execute function public.pago_anulado();
+create or replace function public.pago_devuelto(p_numero text) returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.es_encargado() then raise exception 'Solo el encargado puede marcar una devolución'; end if;
+  update public.pagos set estado = 'devuelto', resuelto = now() where numero = p_numero and estado = 'devolver'; if not found then return false; end if;
+  insert into public.registro (quien, que, detalle) values (lower(auth.jwt() ->> 'email'), 'pago devuelto', jsonb_build_object('numero', p_numero)); return true;
 end $$;
 
 -- ------------------------------------------------------------------ el cliente sigue su pedido (solo con su token)
 create or replace function public.ver_pedido(p_id uuid, p_token uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
-  select jsonb_build_object('estado', estado, 'pagado', pagado) from public.pedidos where id = p_id and token = p_token;
+  select jsonb_build_object('estado', estado, 'pagado', pagado, 'esperando', esperando, 'prueba', pago_prueba, 'banco',
+           (select jsonb_build_object('estado', g.estado, 'respuesta', g.respuesta) from public.pagos g where g.pedido = p.id order by g.creado desc, g.numero limit 1))
+    from public.pedidos p where id = p_id and token = p_token;
 $$;
 
 revoke all on function public.crear_pedido(text, text, text, jsonb, uuid, numeric, text), public.ver_pedido(uuid, uuid), public.mesa_valida(text, jsonb), public.local_abierto(jsonb, timestamptz) from public, anon, authenticated;
@@ -312,6 +428,11 @@ revoke all on function public.carta_correcta(jsonb), public.nota_limpia(text) fr
 grant execute on function public.carta_correcta(jsonb) to authenticated; -- la usa la comprobación al guardar la carta
 revoke all on function public.carta_guarda_historial(), public.registra_pedido(), public.registra_admins() from public, anon, authenticated;
 grant execute on function public.crear_pedido(text, text, text, jsonb, uuid, numeric, text), public.ver_pedido(uuid, uuid) to anon, authenticated;
+revoke all on function public.pasarela_estado(), public.pago_abre(uuid, uuid), public.pago_prueba(text), public.pago_resuelve(text, int, text, text, text, text, text, text), public.pago_a_efectivo(uuid, uuid), public.pago_anulado(), public.pago_devuelto(text) from public, anon, authenticated;
+grant execute on function public.pasarela_estado(), public.pago_a_efectivo(uuid, uuid) to anon, authenticated;
+grant execute on function public.pago_devuelto(text) to authenticated;
+do $$ begin if exists (select 1 from pg_roles where rolname = 'service_role') then -- la función del pago, y nadie más
+  grant execute on function public.pago_abre(uuid, uuid), public.pago_prueba(text), public.pago_resuelve(text, int, text, text, text, text, text, text) to service_role; end if; end $$;
 
 -- ------------------------------------------------------------------ lo que Supabase puede traer encendido y aquí no se usa
 -- GraphQL: otra puerta a la misma base de datos, que además enseña cómo está hecha.
@@ -335,7 +456,8 @@ begin
   update public.pedidos set nota = '', lineas = (select coalesce(jsonb_agg(x || '{"nota": ""}'::jsonb order by o), '[]'::jsonb) from jsonb_array_elements(lineas) with ordinality t(x, o))
    where creado < now() - interval '24 hours'
      and (nota <> '' or exists (select 1 from jsonb_array_elements(lineas) y where coalesce(y ->> 'nota', '') <> ''));
-  delete from public.pedidos where creado < now() - interval '90 days';
+  delete from public.pedidos where creado < now() - interval '90 days' or (esperando and creado < now() - interval '24 hours'); -- lo que nunca se pagó
+  delete from public.pagos where creado < now() - interval '90 days' and estado <> 'devolver';
   delete from public.registro where cuando < now() - interval '180 days';
 end $$;
 revoke all on function public.limpieza() from public, anon, authenticated;
@@ -354,6 +476,8 @@ language sql stable security definer set search_path = public as $$
     'carta_historial', coalesce((select jsonb_agg(to_jsonb(h) order by h.n) from public.carta_historial h), '[]'::jsonb),
     'pedidos', coalesce((select jsonb_agg(to_jsonb(p) || jsonb_build_object('nota', '', 'lineas',
         (select coalesce(jsonb_agg(x || '{"nota": ""}'::jsonb order by o), '[]'::jsonb) from jsonb_array_elements(p.lineas) with ordinality t(x, o))) order by p.creado) from public.pedidos p), '[]'::jsonb),
+    'pagos', coalesce((select jsonb_agg(to_jsonb(g) order by g.creado) from public.pagos g), '[]'::jsonb),
+    'pasarela', coalesce((select jsonb_agg(to_jsonb(s)) from public.pasarela s), '[]'::jsonb),
     'registro', coalesce((select jsonb_agg(to_jsonb(r) order by r.n) from public.registro r), '[]'::jsonb)));
 $$;
 revoke all on function public.copia() from public, anon, authenticated;

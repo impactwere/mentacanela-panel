@@ -10,11 +10,13 @@
 import crypto from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 
 const FORMATO = 'mentacanela-copia-1';
-const TABLAS = ['admins', 'mesas_claves', 'carta', 'carta_historial', 'pedidos', 'registro'];
+const TABLAS = ['admins', 'mesas_claves', 'carta', 'carta_historial', 'pedidos', 'pagos', 'pasarela', 'registro'];
+const NUEVAS = ['pagos', 'pasarela']; // las copias de antes del 25/12/2026 no las traen: valen igual
 const deriva = (clave, sal) => { if (String(clave || '').length < 20) throw new Error('COPIA_CLAVE debe tener 20 letras o más'); return crypto.scryptSync(clave, sal, 32, { N: 2 ** 15, r: 8, maxmem: 64 * 1024 * 1024 }); };
 
 export function revisa(d) { // una copia a medias es peor que ninguna: parece que está y no está
   if (!d || !d.hecha || !d.tablas) throw new Error('La base de datos no ha devuelto una copia');
+  for (const t of NUEVAS) d.tablas[t] ??= [];
   for (const t of TABLAS) if (!Array.isArray(d.tablas[t])) throw new Error(`Falta la tabla ${t}`);
   if (d.tablas.carta.length !== 1 || !d.tablas.mesas_claves.length) throw new Error('Falta la carta o las claves de los QR');
   return Object.fromEntries(TABLAS.map((t) => [t, d.tablas[t].length]));
@@ -34,7 +36,8 @@ export function descifra(copia, clave) {
 }
 // Todo o nada, y solo sobre una base sin pedidos: así no se machaca por error una que está en uso.
 export function vuelta(d) {
-  revisa(d); const cita = (v) => { const s = JSON.stringify(v); let m; do m = `$c${crypto.randomBytes(6).toString('hex')}$`; while (s.includes(m)); return `${m}${s}${m}::jsonb`; };
+  revisa(d); if (!d.tablas.pasarela.length) d.tablas.pasarela = [{ id: 1, activa: false, prueba: true, comercio: '999008881', terminal: '1' }];
+  d.tablas.pedidos = d.tablas.pedidos.map((p) => ({ esperando: false, pago_prueba: false, ...p })); const cita = (v) => { const s = JSON.stringify(v); let m; do m = `$c${crypto.randomBytes(6).toString('hex')}$`; while (s.includes(m)); return `${m}${s}${m}::jsonb`; };
   return ['begin;',
     "do $$ begin if exists (select 1 from public.pedidos) then raise exception 'Esta base ya tiene pedidos: restaura en una recién instalada'; end if; end $$;",
     ...TABLAS.map((t) => `alter table public.${t} disable trigger user;`),

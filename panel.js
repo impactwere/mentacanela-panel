@@ -38,7 +38,8 @@
   function fuenteSupabase(sb, sinPermiso) {
     let caido = false, ultimoCambio = 0, anota = () => {}, relee = () => {};
     const mesaDe = (m) => (m === 'barra' ? 'barra' : Number(m));
-    const pedido = (r) => ({ t: 'pedido', id: r.id, codigo: r.codigo, mesa: mesaDe(r.mesa), pago: r.pago, nota: r.nota || '', total: Number(r.total), lineas: r.lineas || [], alcohol: !!r.alcohol, pagoDemo: false, ts: Date.parse(r.creado), estado: r.estado, pagado: !!r.pagado });
+    const cobro = (r) => ({ pago: r.pago, pagado: !!r.pagado, pagoMetodo: r.pago_metodo || '', pagoAut: r.pago_aut || '', pagoPrueba: !!r.pago_prueba });
+    const pedido = (r) => ({ t: 'pedido', id: r.id, codigo: r.codigo, mesa: mesaDe(r.mesa), nota: r.nota || '', total: Number(r.total), lineas: r.lineas || [], alcohol: !!r.alcohol, pagoDemo: false, ts: Date.parse(r.creado), estado: r.estado, ...cobro(r) });
     return {
       async escuchar(cb) {
         // Se lee todo al entrar, cada vez que el tiempo real se (re)conecta y cada 15 segundos: así no se pierde un pedido que
@@ -46,7 +47,7 @@
         const vistos = new Map(); let leyendo = 0;
         const da = (r, tarde) => {
           const h = `${r.estado}|${!!r.pagado}`; const antes = vistos.get(r.id); if (antes === h) return; vistos.set(r.id, h);
-          cb(antes === undefined ? Object.assign(pedido(r), { tarde }) : { t: 'estado', id: r.id, estado: r.estado, pagado: !!r.pagado });
+          cb(antes === undefined ? Object.assign(pedido(r), { tarde }) : { t: 'estado', id: r.id, estado: r.estado, ...cobro(r) });
         };
         const leeTodo = async (tarde) => {
           if (leyendo) { if (Date.now() - leyendo < 20000) return; caido = true; } // una lectura colgada (wifi mala) no para las siguientes
@@ -80,11 +81,14 @@
       // Pedido que apunta el personal: pasa por la misma función que los de los clientes, con la clave de esa mesa. El id evita duplicarlo al reintentar.
       async tomar(p) {
         const claves = await this.claves();
-        const { data, error } = await sb.rpc('crear_pedido', { p_mesa: String(p.mesa), p_pago: p.pago, p_nota: p.nota || '', p_lineas: p.lineas.map((l) => ({ id: l.id, cant: l.cant, sel: l.sel, nota: l.nota })), p_id: p.id, p_total: p.total, p_clave: claves[p.mesa] || null });
+        const { data, error } = await sb.rpc('crear_pedido', { p_mesa: String(p.mesa), p_pago: 'efectivo', /* lo cobra el camarero: con «movil» esperaría a un pago que nadie va a hacer */ p_nota: p.nota || '', p_lineas: p.lineas.map((l) => ({ id: l.id, cant: l.cant, sel: l.sel, nota: l.nota })), p_id: p.id, p_total: p.total, p_clave: claves[p.mesa] || null });
         if (error) throw Object.assign(new Error(error.message || ''), { motivo: error.code === 'P0001' });
         if (!data || !data.id || !(Number(data.total) > 0)) throw new Error('respuesta no válida');
         relee(); return data;
       },
+      async pasarela() { const { data, error } = await sb.rpc('pasarela_estado'); if (error) throw error; return data || {}; },
+      async devoluciones() { const { data, error } = await sb.from('pagos').select('numero, pedido, codigo, cent, motivo, autorizacion, prueba').eq('estado', 'devolver').order('creado'); if (error) throw error; return data || []; },
+      async devuelto(numero) { const { data, error } = await sb.rpc('pago_devuelto', { p_numero: numero }); if (error) throw Object.assign(new Error(error.message || ''), { motivo: error.code === 'P0001' }); return data === true; },
       probar: null,
       sinRed: () => caido,
     };
@@ -140,7 +144,7 @@
     // La sesión caduca: a los 30 minutos sin tocar nada (salvo en la pantalla fija de la barra) y siempre a las 16 horas del
     // código. La base de datos aplica las 16 horas por su cuenta (es_admin); aquí se avisa en vez de dejar el panel mudo.
     const HORAS = 16, PARADA = 30 * 60e3;
-    let cerrando = false; const caduca = async (motivo) => { if (cerrando) return; cerrando = true; sucio = false; sessionStorage.setItem('mc-panel-motivo', motivo); await cierra(); location.reload(); };
+    let cerrando = false; const caduca = async (motivo) => { if (cerrando) return; cerrando = true; sucio = false; sessionStorage.setItem('mc-panel-motivo', motivo); if (window.MCApp) window.MCApp.avisa('Entra otra vez en el panel', 'La sesión se ha cerrado y no llegan los pedidos.'); await cierra(); location.reload(); };
     const CADUCADO = 'Han pasado 16 horas: entra otra vez con tu código.';
     const horaCodigo = (nivel) => Math.max(0, ...(nivel.currentAuthenticationMethods || []).filter((m) => m && m.method === 'totp').map((m) => Number(m.timestamp) * 1000 || 0));
     function vigila(desde) {
@@ -292,7 +296,7 @@
   let guardada = copia(F0), borrador = copia(F0), sucio = false, arrancado = false;
 
   async function dentro(f) {
-    fuente = f; ver('app');
+    fuente = f; ver('app'); if (window.MCApp) { activaSonido(); window.MCApp.pide('dentro', { si: true }).catch(() => {}); } // la app deja sonar sin tocar nada y sigue viva detrás de otra
     $('#demoAviso').hidden = modo !== 'local';
     if (cfg.modo === 'red') $('#demoAviso').textContent = 'Demo con el móvil · Usa datos de prueba. Abre «Probar con el móvil», escanea el QR de una mesa y pide desde el móvil.';
     $('#b-probar').hidden = !fuente.probar; $('[data-pestana="movil"]').hidden = modo === 'supabase'; // esa pestaña es de la demo
@@ -301,6 +305,7 @@
     borrador = copia(guardada);
     pintaCarta(); pintaAjustes(); pintaFiltro(); pintaComandas();
     await fuente.escuchar(llega);
+    if (fuente.devoluciones) { pintaDevolver(); setInterval(pintaDevolver, 30000); pintaPasarela(); }
     setTimeout(() => { arrancado = true; }, 1500);
     pintaComandas();
     // una pantalla que no se cierra nunca no puede ir acumulando pedidos (y notas) de días: se quitan los de más de 12 horas
@@ -353,7 +358,8 @@
       const pend = estadosPendientes.get(ev.id); if (pend) { p.estado = pend.estado; p.pagado = pend.pagado; estadosPendientes.delete(ev.id); }
       p.rev = revisa(p);
       pedidos.set(p.id, p);
-      if (reciente) { p.recien = true; if (aparato.auto && directa()) imprimePedido(p, true); suena('pedido'); anuncia(`Pedido nuevo de la ${p.mesa === 'barra' ? 'barra' : `mesa ${p.mesa}`}`); }
+      if (aparato.auto && directa() && p.estado === 'nuevo' && !salieron()[p.id] && (reciente || p.ts > aparato.desde)) encola(p); // también los que entraron con el panel cerrado o recargando
+      if (reciente) { p.recien = true; if (window.MCApp) window.MCApp.avisa(`Pedido nuevo · ${mesaTxt(p.mesa)}`, `${p.rev.lineas.reduce((s, l) => s + (Number(l.cant) || 0), 0)} productos · ${MC.euros(p.rev.total ?? Number(p.total))}`); suena('pedido'); anuncia(`Pedido nuevo de la ${p.mesa === 'barra' ? 'barra' : `mesa ${p.mesa}`}`); }
       pintaLuego();
     } else if (ev.t === 'estado') {
       const p = pedidos.get(ev.id);
@@ -361,6 +367,7 @@
       if (!p) { estadosPendientes.set(ev.id, { estado: ev.estado, pagado: !!ev.pagado }); return; }
       p.estado = ev.estado;
       if ('pagado' in ev) p.pagado = !!ev.pagado;
+      if (ev.pago) for (const k of ['pago', 'pagoMetodo', 'pagoAut', 'pagoPrueba']) p[k] = ev[k];
       p.recien = false; pintaLuego();
     }
   }
@@ -386,7 +393,7 @@
     const vivos = todos.filter((p) => p.estado !== 'cancelado');
     // resumen del día
     const porCobrar = vivos.filter((p) => p.pago === 'efectivo' && !p.pagado).reduce((s, p) => s + (p.rev.total ?? Number(p.total)), 0);
-    const cobrado = vivos.filter((p) => p.pagado).reduce((s, p) => s + (p.rev.total ?? Number(p.total)), 0);
+    const cobrado = vivos.filter((p) => p.pagado && !p.pagoPrueba).reduce((s, p) => s + (p.rev.total ?? Number(p.total)), 0);
     const movilDemo = vivos.filter((p) => p.pago === 'movil' && p.pagoDemo).reduce((s, p) => s + (p.rev.total ?? Number(p.total)), 0);
     const r = $('#resumen'); r.innerHTML = '';
     const dato = (t, v) => { const d = el('div', 'dato'); d.append(el('small', '', t), el('b', '', v)); r.append(d); };
@@ -434,7 +441,7 @@
     const pie = el('div', 'com-pie');
     pie.append(el('span', 'com-total', MC.euros(p.rev.total ?? Number(p.total))));
     const pg = p.pago === 'movil'
-      ? el('span', `pago movil${p.pagado ? ' pagado' : ''}`, p.pagoDemo ? `${({ tarjeta: 'Tarjeta', bizum: 'Bizum', wallet: 'Apple/Google Pay' })[p.metodo] || 'Móvil'} · simulado` : p.pagado ? 'Móvil · pagado' : 'Móvil · pendiente')
+      ? el('span', `pago movil${p.pagado ? ' pagado' : ''}`, p.pagoDemo ? `${({ tarjeta: 'Tarjeta', bizum: 'Bizum', wallet: 'Apple/Google Pay' })[p.metodo] || 'Móvil'} · simulado` : p.pagoPrueba ? 'PRUEBA · no cobrado' : p.pagado ? `${p.pagoMetodo || 'Móvil'} · pagado` : 'Móvil · pendiente')
       : el('span', `pago${p.pagado ? ' pagado' : ''}`, p.pagado ? 'Efectivo · cobrado' : 'Efectivo · por cobrar');
     pie.append(pg);
     if (p.rev.lineas.some((l) => l.alcohol) || p.alcohol) pie.append(el('span', 'pago alcohol', '+18 · alcohol'));
@@ -445,7 +452,7 @@
     // al mover una comanda, otra ocupa su sitio: un segundo toque impaciente no puede caer en ella
     const boton = (txt, cls, fn) => { const b = el('button', `btn btn-peq ${cls || ''}`, txt); b.type = 'button'; b.addEventListener('click', async () => { if (Date.now() - ultimoToque < 450) { ultimoToque = Date.now(); return; } b.disabled = true; try { await fn(); ultimoToque = Date.now(); } catch (_) { toast('No se ha podido guardar el cambio. Revisa la conexión.', true); } finally { b.disabled = false; } }); acc.append(b); };
     const cambia = async (estado, extra = {}) => { const r = await fuente.cambiarEstado(p.id, estado, estado === p.estado && modo === 'supabase' ? Object.assign({ soloCobro: true }, extra) : extra); /* cobrar no toca el estado: otra persona puede haberlo cambiado */ p.estado = (r && r.estado) || estado; if (r && 'pagado' in r) p.pagado = !!r.pagado; /* quizá lo cobró otra persona hace un momento */ else if ('pagado' in extra) p.pagado = extra.pagado; pintaComandas(); };
-    if (p.estado === 'nuevo') { boton('Empezar a preparar', '', () => cambia('preparando')); boton('Anular', 'btn-peligro', async () => { if (confirm(`¿Anular el pedido #${p.codigo} de la ${mesaTxt(p.mesa).toLowerCase()}? Avisa a la mesa: el cliente no lo ve en su móvil.`)) await cambia('cancelado'); }); }
+    if (p.estado === 'nuevo') { boton('Empezar a preparar', '', () => cambia('preparando')); boton('Anular', 'btn-peligro', async () => { if (confirm(`¿Anular el pedido #${p.codigo} de la ${mesaTxt(p.mesa).toLowerCase()}? Avisa a la mesa: el cliente no lo ve en su móvil.${p.pago === 'movil' && p.pagado && !p.pagoDemo ? ` Ya está pagado: hay que devolver ${MC.euros(p.total)} desde el banco.` : ''}`)) { await cambia('cancelado'); pintaDevolver(); } }); }
     if (p.estado === 'preparando') { boton('Servido', '', () => cambia('servido')); boton('Volver a nuevos', 'btn-2', () => cambia('nuevo')); }
     if (p.estado === 'servido') {
       if (p.pago === 'efectivo' && !p.pagado) boton('Cobrado en efectivo', '', () => cambia('servido', { pagado: true }));
@@ -454,6 +461,21 @@
     if (p.estado !== 'servido' && p.pago === 'efectivo' && !p.pagado) boton('Ya ha pagado', 'btn-2', () => cambia(p.estado, { pagado: true }));
     a.append(acc);
     return a;
+  }
+  // ================================================================ pagos con el móvil: lo que hay que devolver y si se está ofreciendo
+  /** El banco cobró y el pedido no se va a servir (anulado, pagado dos veces…). Se queda a la vista hasta que alguien lo devuelva desde el banco. */
+  async function pintaDevolver() {
+    if (!fuente || !fuente.devoluciones) return; let v; try { v = await fuente.devoluciones(); } catch (_) { return; } if (!Array.isArray(v)) return; // sin red o contesta otra cosa: se queda lo que había
+    $('#devolver').replaceChildren(...v.map((d) => {
+      const x = el('p', 'demo-aviso aviso-clave'), b = el('button', 'btn btn-peq btn-2', 'Ya lo he devuelto'); b.type = 'button';
+      x.append(el('span', '', `${d.prueba ? 'PRUEBA · ' : ''}Hay que devolver ${MC.euros(d.cent / 100)} del pedido #${d.codigo}: ${d.motivo}. Se hace en la web del banco (operación ${d.numero}${d.autorizacion ? `, autorización ${d.autorizacion}` : ''}).`), b);
+      b.addEventListener('click', async () => { if (!confirm(`¿Seguro que ya has devuelto ${MC.euros(d.cent / 100)} desde la web del banco? Este botón no devuelve el dinero: solo quita el aviso.`)) return; b.disabled = true; try { await fuente.devuelto(d.numero); } catch (e) { toast(e && e.motivo ? e.message : 'No se ha podido guardar. Revisa la conexión.', true); } b.disabled = false; pintaDevolver(); });
+      return x;
+    }));
+  }
+  async function pintaPasarela() {
+    let p; try { p = await fuente.pasarela(); } catch (_) { return; } if (!p || typeof p !== 'object') return; const a = $('#ajMovilAviso');
+    a.textContent = !p.activa ? 'Todavía no se ofrece a los clientes, aunque lo marques: falta activar la pasarela del banco.' : p.prueba ? 'La pasarela está en pruebas: los pagos no se cobran.' : ''; a.hidden = !a.textContent;
   }
   // pedido de prueba (solo demostración): datos inventados
   $('#b-probar').addEventListener('click', async () => {
@@ -786,45 +808,100 @@
 
   // ================================================================ este aparato: tamaño e impresora (no se comparte con los demás)
   const T = window.MCTicket, APARATO = 'mc-panel-aparato';
-  const aparato = (() => { let g = {}; try { g = JSON.parse(localStorage.getItem(APARATO)) || {}; } catch (_) { /* sin guardar o roto: lo normal */ } const vias = T.vias(); return { tam: ['1', '1.2', '1.4'].includes(g.tam) ? g.tam : 'auto', via: vias.includes(g.via) ? g.via : vias[0], ancho: g.ancho === 58 ? 58 : 80, auto: g.auto === true, tildes: g.tildes !== false }; })();
+  const aparato = (() => { let g = {}; try { g = JSON.parse(localStorage.getItem(APARATO)) || {}; } catch (_) { /* sin guardar o roto: lo normal */ } const vias = T.vias(); return { tam: ['1', '1.2', '1.4'].includes(g.tam) ? g.tam : 'auto', via: vias.includes(g.via) ? g.via : vias[0], ancho: g.ancho === 58 ? 58 : 80, auto: g.auto === true, desde: Number(g.desde) || Date.now(), tildes: g.tildes !== false, ip: /^[\d.]{7,15}$/.test(g.ip) ? g.ip : '' }; })();
   const guardaAparato = () => { try { localStorage.setItem(APARATO, JSON.stringify(aparato)); } catch (_) { toast('Este navegador no deja guardar los ajustes del aparato.', true); } };
+  if (aparato.auto) guardaAparato(); // que «desde» quede escrito: sin él, lo que entra mientras se recarga no se imprimiría
   // Una pantalla táctil grande (los terminales de caja de 15") se usa de pie y a un brazo: con el tamaño normal, la letra queda pequeña.
   const tactilGrande = matchMedia('(pointer: coarse) and (min-width: 1600px)');
   const ponTam = () => document.documentElement.style.setProperty('--z', aparato.tam === 'auto' ? (tactilGrande.matches ? 1.25 : 1) : aparato.tam);
   tactilGrande.addEventListener('change', ponTam); ponTam();
-  const directa = () => aparato.via === 'bluetooth' || aparato.via === 'serie';
+  const directa = () => ['bluetooth', 'serie', 'red', 'usb'].includes(aparato.via);
   const VIAS = {
+    red: ['Impresora con cable de red', 'Enchufa la impresora al router con su cable de red y pulsa «Buscar la impresora». Es la forma que no estorba a la caja: las dos pueden usarla.'],
+    usb: ['Impresora por USB', 'Conéctala con el cable USB a este aparato y acepta cuando pregunte. Si la caja también la usa por USB, mejor por cable de red.'],
     rawbt: ['App RawBT (Bluetooth, wifi o USB)', 'Instala la app gratuita «RawBT» de Google Play, empareja la impresora en ella y listo: al pulsar «Imprimir», el ticket sale por RawBT.'],
     bluetooth: ['Bluetooth directo, sin instalar nada', 'Solo para impresoras Bluetooth de bajo consumo (BLE). Al recargar el panel hay que volver a conectarla.'],
     serie: ['Impresora emparejada con este ordenador', 'Empareja antes la impresora en el Bluetooth del ordenador, o conéctala por USB si se instala como puerto COM.'],
     sistema: ['La ventana de imprimir de siempre', 'Vale para cualquier impresora instalada en este aparato. Pide confirmar cada ticket.'],
   };
-  async function imprimePedido(p, sola) {
-    const t = T.lineas(p, { direccion: F0.direccion, demo: modo !== 'supabase' });
-    if (!sola && !T.elegida(aparato.via)) { await conectaImpresora(); if (!T.conectada(aparato.via)) return; } // primer ticket: se conecta aquí mismo
-    try { await T.imprimir(t, aparato); p.impreso = true; pintaLuego(); if (aparato.via === 'rawbt' || !sola) anuncia(`Ticket de la ${mesaTxt(p.mesa).toLowerCase()} enviado a la impresora`); } catch (e) { toast(`No se ha impreso el pedido #${p.codigo}. ${motivoImpresora(e)}`, true); pintaAparato(); }
+  // Tickets que ya han salido en este aparato (12 horas): al recargar o volver a abrir no se repite ninguno. El navegador tarda unos segundos en
+  // guardarlo en disco: si se apaga de golpe se pierde lo último. Por eso la app lleva su propia lista (Salidos.java) y manda la suya.
+  const SALIERON = 'mc-panel-tickets';
+  const salieron = () => { try { const v = JSON.parse(localStorage.getItem(SALIERON)); return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; } };
+  const apuntaTicket = (id) => { const v = salieron(), corte = Date.now() - 12 * 3600e3; v[id] = Date.now(); for (const k of Object.keys(v)) if (!(v[k] > corte)) delete v[k]; try { localStorage.setItem(SALIERON, JSON.stringify(v)); } catch (_) { /* sin sitio: como mucho se repite uno */ } };
+  async function imprimePedido(p) { // a mano, desde la comanda
+    if (saliendo.has(p.id)) { toast('Ese ticket ya está saliendo'); return; }
+    if (!T.elegida(aparato.via, aparato)) { const enCola = pendientes.has(p.id); await conectaImpresora(); if (enCola || !T.conectada(aparato.via)) return; } // primer ticket: se conecta aquí mismo (y al conectar ya sale la cola)
+    const enCola = pendientes.delete(p.id); saliendo.add(p.id); // sale una vez: o por la cola o por aquí
+    try { avisaPapel(await T.imprimir(ticketDe(p), aparato, { clave: p.id, repite: true })); p.impreso = true; apuntaTicket(p.id); pintaLuego(); anuncia(`Ticket de la ${mesaTxt(p.mesa).toLowerCase()} enviado a la impresora`); } catch (e) {
+      toast(`No se ha impreso el pedido #${p.codigo}. ${motivoImpresora(e)}`, true); pintaAparato();
+      if (enCola && !(e && e.enviado)) { porque = motivoImpresora(e); pendientes.set(p.id, p); if (!imprimiendo) { clearTimeout(reintento); reintento = setTimeout(vacia, 10000); } }
+    }
+    saliendo.delete(p.id); pintaPendientes();
   }
-  const motivoImpresora = (e) => (/^(Conecta|La impresora|Ese aparato)/.test(e && e.message) ? e.message : 'Mira que la impresora esté encendida, cerca y con papel.');
+  const ticketDe = (p) => T.lineas(p, { direccion: F0.direccion, demo: modo !== 'supabase' });
+  let papelDicho = 0; const avisaPapel = (r) => { if (r && r.poco && Date.now() - papelDicho > 30 * 60e3) { papelDicho = Date.now(); toast('Queda poco papel en la impresora.', true); } };
+  // Los automáticos van a una cola. Si la impresora está apagada o sin papel, esperan y salen solos cuando vuelve. Si se corta a mitad, no se
+  // repite solo (saldría dos veces): se avisa para que alguien mire el papel.
+  const pendientes = new Map(), saliendo = new Set(); let imprimiendo = false, reintento = 0, porque = '';
+  function encola(p) { if (!pendientes.has(p.id) && !saliendo.has(p.id)) { pendientes.set(p.id, p); vacia(); } }
+  async function vacia() {
+    if (imprimiendo) return; imprimiendo = true; clearTimeout(reintento);
+    while (pendientes.size && directa()) { // los que entran mientras tanto salen detrás, sin esperar
+      const p = pendientes.values().next().value; let dudoso = false; if (p.estado === 'cancelado' || !pedidos.has(p.id)) { pendientes.delete(p.id); continue; }
+      saliendo.add(p.id);
+      try { avisaPapel(await T.imprimir(ticketDe(p), aparato, { clave: p.id })); p.impreso = true; } catch (e) {
+        if (e && e.enviado) dudoso = true; else { porque = motivoImpresora(e); saliendo.delete(p.id); break; } // sin salir nada: se queda en la cola, y los de detrás también
+      }
+      saliendo.delete(p.id); pendientes.delete(p.id); apuntaTicket(p.id);
+      if (dudoso) { const t = `Mira el ticket del pedido #${p.codigo} (${mesaTxt(p.mesa).toLowerCase()}): puede haber salido a medias. Si falta, pulsa «Ticket» en su comanda.`; toast(t, true); anuncia(t); if (window.MCApp) window.MCApp.avisa('Mira la impresora', t); }
+    }
+    imprimiendo = false; pintaPendientes(); pintaLuego(); pintaAparato();
+    if (pendientes.size) reintento = setTimeout(vacia, 10000);
+  }
+  let dichos = 0;
+  function pintaPendientes() {
+    const k = pendientes.size, a = $('#ticketAviso'); a.hidden = !k || !porque; if (!k) { dichos = 0; porque = ''; return; } if (!porque) return;
+    a.firstElementChild.textContent = `${k === 1 ? '1 ticket sin imprimir' : `${k} tickets sin imprimir`}. ${porque} Se vuelve a intentar solo.`;
+    if (k > dichos && window.MCApp) window.MCApp.avisa(k === 1 ? '1 ticket sin imprimir' : `${k} tickets sin imprimir`, porque); dichos = k;
+  }
+  $('#ticketYa').addEventListener('click', vacia);
+  const motivoImpresora = (e) => (/^(Conecta|La impresora|Ese aparato|La app|No se ha encontrado)/.test(e && e.message) ? e.message : 'Mira que la impresora esté encendida, cerca y con papel.');
   function pintaAparato() {
     const s = $('#apVia'); if (!s.options.length) for (const v of T.vias()) { const o = el('option', '', VIAS[v][0]); o.value = v; s.append(o); }
     s.value = aparato.via; $('#apTam').value = aparato.tam; $('#apAncho').value = aparato.ancho; $('#apAuto').checked = aparato.auto; $('#apSinTildes').checked = !aparato.tildes;
     $('#apAyuda').textContent = VIAS[aparato.via][1]; const d = directa(), si = T.conectada(aparato.via);
-    $('#apAutoL').hidden = $('#apConecta').hidden = !d; $('#apTildesL').hidden = aparato.via === 'sistema'; $('#apConecta').textContent = si ? 'Cambiar de impresora' : 'Conectar la impresora';
+    $('#apAutoL').hidden = $('#apConecta').hidden = !d; $('#apTildesL').hidden = aparato.via === 'sistema'; $('#apConecta').textContent = aparato.via === 'red' ? 'Buscar la impresora' : si ? 'Cambiar de impresora' : 'Conectar la impresora';
+    $('#apIpL').hidden = aparato.via !== 'red'; if (document.activeElement !== $('#apIp')) $('#apIp').value = aparato.ip; if (aparato.via !== 'red') $('#apHalladas').replaceChildren();
     $('#apEstado').textContent = d ? (si ? 'Impresora conectada.' : 'Impresora sin conectar.') : ''; $('#b-impresora').hidden = !(d && aparato.auto && !si);
     const v = navigator.userAgent.match(/(Android [\d.]+|Windows NT [\d.]+|Mac OS X [\d_]+|iPhone OS [\d_]+)/), n = navigator.userAgent.match(/(Edg|Chrome|Firefox|Version)\/(\d+)/);
     $('#apDatos').textContent = `Pantalla de ${innerWidth} × ${innerHeight} (densidad ${devicePixelRatio}), ${matchMedia('(pointer: coarse)').matches ? 'táctil' : 'con ratón'}. ${v ? v[1].replace(/_/g, '.') : 'Sistema desconocido'}, ${n ? `${n[1]} ${n[2]}` : 'navegador desconocido'}${/; wv\)/.test(navigator.userAgent) ? ' dentro de otra app' : ''}. Puede imprimir por: ${T.vias().join(', ')}.`;
   }
-  async function conectaImpresora() { try { await T.conectar(aparato.via); toast('Impresora conectada'); } catch (e) { if (!e || !['NotFoundError', 'AbortError'].includes(e.name)) toast(`No se ha podido conectar. ${motivoImpresora(e)}`, true); } pintaAparato(); }
+  /** Con cable de red: la busca en la red del local. Si hay una, es esa; si hay varias, se elige en los ajustes. */
+  async function buscaImpresora() {
+    const b = $('#apConecta'); b.disabled = true; b.textContent = 'Buscando…'; $('#apHalladas').replaceChildren(); let v; try { v = (await T.busca()).red; } finally { b.disabled = false; }
+    if (!v.length) throw new Error('No se ha encontrado ninguna impresora en la red. Mira que esté encendida, con el cable de red puesto y en el mismo router que este aparato.');
+    if (v.length === 1) { aparato.ip = v[0]; guardaAparato(); return true; }
+    $('#apHalladas').replaceChildren(...v.map((ip) => { const x = el('button', 'btn btn-peq btn-2', ip); x.type = 'button'; x.addEventListener('click', () => ponIp(ip)); return x; }));
+    $('[data-pestana=ajustes]').click(); toast('Hay varias impresoras: elige la de la barra e imprime una prueba.', true); return false;
+  }
+  async function ponIp(ip) { aparato.ip = ip; guardaAparato(); $('#apIp').value = ip; try { await T.conectar('red', aparato); toast('Impresora conectada'); vacia(); } catch (e) { toast(motivoImpresora(e), true); } pintaAparato(); }
+  $('#apIp').addEventListener('change', (e) => { const v = e.target.value.trim().replace(/,/g, '.'); if (!v) { aparato.ip = ''; guardaAparato(); pintaAparato(); } else if (/^(10|172|192)(\.\d{1,3}){3}$/.test(v)) ponIp(v); else toast('Esa dirección no es de la red del local. Suele empezar por 192.168.', true); });
+  async function conectaImpresora() { try { if (aparato.via === 'red' && !(await buscaImpresora())) { pintaAparato(); return; } await T.conectar(aparato.via, aparato); toast('Impresora conectada'); if (pendientes.size) vacia(); } catch (e) { if (!e || !['NotFoundError', 'AbortError'].includes(e.name)) toast(`No se ha podido conectar. ${motivoImpresora(e)}`, true); } pintaAparato(); }
   $('#apTam').addEventListener('change', (e) => { aparato.tam = e.target.value; guardaAparato(); ponTam(); });
-  $('#apVia').addEventListener('change', (e) => { aparato.via = e.target.value; guardaAparato(); pintaAparato(); });
+  $('#apVia').addEventListener('change', (e) => {
+    aparato.via = e.target.value; guardaAparato(); pintaAparato(); if (!pendientes.size) return;
+    if (directa()) { vacia(); return; } // salen por la nueva
+    toast(`${pendientes.size === 1 ? 'Queda 1 ticket' : `Quedan ${pendientes.size} tickets`} sin imprimir: pulsa «Ticket» en su comanda.`, true); pendientes.clear(); pintaPendientes(); // por esta vía hay que darle a cada uno
+  });
   $('#apAncho').addEventListener('change', (e) => { aparato.ancho = Number(e.target.value); guardaAparato(); });
-  $('#apAuto').addEventListener('change', (e) => { aparato.auto = e.target.checked; guardaAparato(); pintaAparato(); });
+  $('#apAuto').addEventListener('change', (e) => { aparato.auto = e.target.checked; aparato.desde = Date.now(); if (!aparato.auto) { pendientes.clear(); pintaPendientes(); } guardaAparato(); pintaAparato(); }); // «desde»: los de antes de activarlo no se imprimen solos
   $('#apSinTildes').addEventListener('change', (e) => { aparato.tildes = !e.target.checked; guardaAparato(); });
   $('#apConecta').addEventListener('click', conectaImpresora); $('#b-impresora').addEventListener('click', conectaImpresora);
   $('#apPrueba').addEventListener('click', async () => { try { await T.imprimir(T.prueba(), aparato); if (directa()) toast('Prueba enviada a la impresora'); } catch (e) { toast(`No se ha impreso. ${motivoImpresora(e)}`, true); } pintaAparato(); });
   $('#apPantalla').hidden = !document.documentElement.requestFullscreen;
   $('#apPantalla').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => toast('Este aparato no deja poner la pantalla completa.', true)); });
-  T.alCambiar(pintaAparato); T.recuerda(aparato.via).catch(() => {}).finally(pintaAparato);
+  T.alCambiar(pintaAparato); T.recuerda(aparato.via, aparato).catch(() => {}).finally(pintaAparato);
 
   // ================================================================ tomar nota (para quien no pide con su móvil)
   const USUALES = 'mc-panel-usuales';
@@ -910,6 +987,7 @@
     } catch (e) { di(e && e.motivo ? e.message : 'No se ha podido enviar. Revisa la conexión y vuelve a pulsar: no se duplica.'); } finally { enviando = false; pintaNota(); }
   });
 
+  if (window.MCApp) { $('#e-fija').checked = true; $('#apPantalla').hidden = true; } // la app es la pantalla fija de la barra
   $('#b-imprimir').addEventListener('click', async () => { if (await pintaQRs()) window.print(); else toast('No se han podido preparar los QR. Prueba otra vez.', true); });
 
   // ================================================================ probar con el móvil: una mesa, su QR en grande

@@ -30,7 +30,8 @@ console.log('El Supabase del local, visto por un extraño:');
 if (ok(!!url && !!clave, 'está configurado')) {
   const H = { apikey: clave, Authorization: `Bearer ${clave}`, 'Content-Type': 'application/json' };
   const a = await (await pide(`${url}/auth/v1/settings`, { headers: H })).json(); ok(a?.disable_signup === true, 'nadie puede crearse una cuenta por su cuenta', 'apaga «Allow new users to sign up»');
-  for (const t of ['pedidos', 'admins', 'mesas_claves', 'registro', 'carta_historial']) { const r = await pide(`${url}/rest/v1/${t}?select=*&limit=1`, { headers: H }); const f = r.ok ? await r.json() : null; ok([401, 403].includes(r.status) || (Array.isArray(f) && !f.length), `no puede leer ${t}`, r.ok ? 'SE LEE' : `responde ${r.status}`); }
+  for (const t of ['pedidos', 'admins', 'mesas_claves', 'registro', 'carta_historial', 'pagos', 'pasarela']) { const r = await pide(`${url}/rest/v1/${t}?select=*&limit=1`, { headers: H }); const f = r.ok ? await r.json() : null; ok([401, 403].includes(r.status) || (Array.isArray(f) && !f.length), `no puede leer ${t}`, r.ok ? 'SE LEE' : `responde ${r.status}`); }
+  for (const [f, b] of [['pago_abre', { p_id: crypto.randomUUID(), p_token: crypto.randomUUID() }], ['pago_prueba', { p_numero: '1' }]]) { const r = await pide(`${url}/rest/v1/rpc/${f}`, { method: 'POST', headers: H, body: JSON.stringify(b) }); ok([401, 403, 404].includes(r.status), `no puede usar ${f}()`, `responde ${r.status}`); }
   for (const f of ['copia', 'limpieza']) { const r = await pide(`${url}/rest/v1/rpc/${f}`, { method: 'POST', headers: H, body: '{}' }); ok([401, 403, 404].includes(r.status), `no puede usar ${f}()`, `responde ${r.status}`); }
   const r = await pide(`${url}/rest/v1/rpc/crear_pedido`, { method: 'POST', headers: H, body: JSON.stringify({ p_mesa: '1', p_pago: 'efectivo', p_nota: '', p_lineas: [] }) }); const t = await r.text(); // sin clave y sin productos: no puede crear nada
   ok(!r.ok && /QR|cerrados/.test(t), 'no puede pedir sin el QR de la mesa', t.slice(0, 120));
@@ -38,5 +39,13 @@ if (ok(!!url && !!clave, 'está configurado')) {
   const x = await pide(`${url}/auth/v1/token?grant_type=password`, { method: 'POST', headers: H, body: JSON.stringify({ email: 'nadie@ejemplo.invalid', password: 'inventada-para-comprobar' }) }); const tx = await x.text(); ok(!x.ok && /captcha/i.test(tx), 'nadie puede probar contraseñas con un programa', `apagado en Authentication → Attack Protection (responde ${x.status})`);
   const q = await pide(`${url}/graphql/v1`, { method: 'POST', headers: H, body: '{"query":"{__typename}"}' }); const tq = await q.text(); ok(!/"__typename"\s*:/.test(tq), 'GraphQL está apagado (no se usa)', 'vuelve a ejecutar instalar.sql o quita pg_graphql en Database → Extensions');
   const c = await pide(`${url}/rest/v1/carta?select=datos&limit=1`, { headers: H }); const d = c.ok ? await c.json() : []; ok(!!d?.[0]?.datos, 'la carta se puede leer', `responde ${c.status}`);
+  // el pago con el móvil: o apagado del todo, o de verdad (con la clave de pruebas nadie paga y el pedido llegaría como pagado)
+  const g = await (await pide(`${url}/rest/v1/rpc/pasarela_estado`, { method: 'POST', headers: H, body: '{}' })).json(), movil = !!d?.[0]?.datos?.pagos?.movil;
+  ok(typeof g?.activa === 'boolean' && !(g.activa && g.prueba), 'la pasarela no está abierta en modo de pruebas', g ? 'pon prueba = false en la tabla pasarela, o apágala' : 'vuelve a ejecutar instalar.sql');
+  if (movil) {
+    ok(g?.activa === true, 'la carta ofrece pagar con el móvil y la pasarela está activa', 'actívala o quita «Con el móvil» en Ajustes');
+    ok(/form-action[^;"]*https:\/\/sis\.redsys\.es/.test(lee(WEB, 'index.html')), 'la carta puede ir a la página del banco'); ok(/Redsys|pasarela del banco/i.test(lee(WEB, 'privacidad.html')), 'la privacidad de la carta cuenta el pago con tarjeta');
+    const v = await pide(`${url}/functions/v1/pago/aviso`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'Ds_Signature=inventada' }); ok(v.status === 400, 'la función «pago» está publicada, admite al banco y rechaza un aviso inventado', `responde ${v.status}`);
+  }
 }
 console.log(mal ? `\nNO SE PUEDE ABRIR: ${mal} puntos por resolver` : '\nLo automático está bien. Falta lo que ve una persona: ficha de revisión, contrato, alérgenos y precios.'); process.exitCode = mal ? 1 : 0;

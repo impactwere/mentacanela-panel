@@ -37,6 +37,8 @@ Cambios grandes o arriesgados: rama (`git switch -c <nombre>`), `git push -u ori
 - `nucleo.js`, `enlace.js`, `plantillas.js`, `ficha.js` e `img/` se copian desde `../WEB_mentacanela` con `python construir.py --panel`: no se editan aquí.
 - Producción con Supabase: leer `PANEL.md`. Solo la clave anon en `conexion.js`; la service_role nunca va al repositorio (es público).
 - El panel recalcula cada pedido con la carta vigente cuando se hizo y avisa si el total no cuadra (P21).
+- Pago con el móvil (Redsys): función `supabase/functions/pago/` y bloque de pagos de `instalar.sql`. Un cobro solo lo da por bueno la firma del banco. Si se toca: `pruebas/pago.mjs`, `pruebas/pago-web.mjs` y `SOLO=banco node pruebas/pago-web.mjs` (entorno de pruebas del banco).
+- En el terminal de la barra se abre con la app de Android (`../APP_mentacanela-app`): `app.js` es su enchufe. Si se tocan `app.js` o `ticket.js`, pasar también las pruebas de la app.
 - Datos reales de clientes: no se copian, no se pegan en herramientas externas y no se usan en pruebas ni simulaciones.
 - Las claves viven en `.env` (local) y en el servicio donde se despliega; aquí solo sus nombres. Si ves una clave en algo que se va a subir, para y avisa.
 
