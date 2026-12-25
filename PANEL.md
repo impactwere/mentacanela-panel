@@ -97,7 +97,7 @@ nosotros. Piezas: `pasarela` y `pagos` en `instalar.sql`, la función `supabase/
 
 ## La pantalla de la barra y la impresora
 
-**Lo que tiene el local:** un terminal **Sunmi T3** (Android de Sunmi, SUNMI OS 4, 15,6", sin navegador ni impresora dentro) que usa con Epos Now, y una
+**Lo que tiene el local:** un terminal **Sunmi T3** (SUNMI OS 4, que es Android 13, 15,6", sin navegador ni impresora dentro) que usa con Epos Now, y una
 impresora **Epos Now POS80GXa**: 80 mm, ESC/POS, con **USB, serie y cable de red. No tiene Bluetooth.**
 
 **Cómo se usa: con la app de Android** (`APP_mentacanela-app`, su `LEEME.md` tiene la instalación paso a paso). Es este mismo panel, sin navegador, y además:
@@ -105,13 +105,20 @@ impresora **Epos Now POS80GXa**: 80 mm, ESC/POS, con **USB, serie y cable de red
 - Habla con la impresora por el cable de red (puerto 9100, el mismo que usa Epos Now) o por USB.
 - Sigue recibiendo e imprimiendo pedidos con Epos Now delante, y avisa por encima.
 - Si la impresora está apagada, sin papel o abierta, lo dice, guarda los tickets y los imprime cuando vuelve. Si se corta a mitad, no lo repite sola: pide que alguien lo mire. Si se va la luz, al volver salen los que faltaban y ninguno dos veces: la app los apunta en disco.
+- Si la impresora la está usando otro programa (la caja), dice que está ocupada, espera y los imprime cuando la suelta: no los manda a ciegas.
+- Si no la encuentra, dice en qué red ha buscado y cómo sacar la hoja con su dirección.
 - El panel se actualiza solo, como la web. La app solo hay que cambiarla si cambia la propia app.
 
 En **Ajustes → Este aparato**: «Buscar la impresora», «Imprimir una prueba» y marcar «Imprimir automáticamente cada pedido nuevo».
 
 **Por comprobar allí**, porque no se ha podido probar en su aparato ni con su impresora: que Epos Now no tenga bloqueada la instalación de
 aplicaciones (si lo está no se intenta saltar: se les pide que lo permitan, o se pone la app en una tablet Android aparte) y que la impresora
-atienda a los dos programas por red. La app está probada en un Android 13 sin navegador y con una impresora de mentira que contesta igual.
+atienda a los dos programas por red. La app está probada en un Android 13 sin navegador, con el motor de páginas de fábrica, y con una impresora
+de mentira que contesta igual.
+
+**Mientras sea la demostración, sin «Imprimir automáticamente» puesto** fuera de las pruebas: ahí entran los pedidos que haga cualquiera desde la
+carta pública, y cada uno saldría en papel. Cuando se abra la versión real en su dirección propia, la app necesita una versión nueva con esa
+dirección (`res/values/textos.xml`), que se instala encima.
 
 **En otros aparatos** (una tablet o un ordenador con navegador) el panel se abre en su dirección, como siempre:
 

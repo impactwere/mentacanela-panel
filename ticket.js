@@ -57,7 +57,8 @@
   }
   /** Órdenes ESC/POS, las que entienden casi todas las impresoras de tickets. */
   function escpos(ls, { ancho = 80, tildes = true } = {}) {
-    const W = COLUMNAS[ancho] || 48, o = [27, 64, 27, 116, 19]; const pon = (...b) => { for (const x of b) o.push(x); };
+    const W = COLUMNAS[ancho] || 48, o = [27, 64, 28, 46, 27, 116, 19]; // empezar, salir del modo chino (muchas de 80 mm lo traen puesto y sacarían símbolos en vez de tildes) y página 858
+    const pon = (...b) => { for (const x of b) o.push(x); };
     for (const l of ls) {
       const w = l.g ? W / 2 : W; pon(29, 33, l.g ? 17 : 0, 27, 69, l.g || l.n ? 1 : 0, 27, 97, l.t === 'centro' ? 1 : 0);
       if (l.t === 'raya') pon(...Array(W).fill(45), 10);
@@ -89,14 +90,14 @@
   }
   async function abreSerie() { if (!puerto.writable) await conTope(puerto.open({ baudRate: 9600 }), 15000, 'La impresora no contesta. ¿Está encendida y cerca?'); avisa(); }
   // La app dice qué ha pasado con cada ticket; «enviado» es que algo pudo salir en papel
-  const MOTIVOS = { conexion: 'La impresora no contesta. Mira que esté encendida y con su cable puesto.', papel: 'La impresora no tiene papel.', tapa: 'La impresora tiene la tapa abierta.', averia: 'La impresora da una avería: apágala y enciéndela.', permiso: 'La impresora necesita permiso: pulsa «Conectar la impresora» y acepta.', corte: 'La impresora se ha cortado a mitad del ticket.' };
+  const MOTIVOS = { conexion: 'La impresora no contesta. Mira que esté encendida y con su cable puesto.', papel: 'La impresora no tiene papel.', tapa: 'La impresora tiene la tapa abierta.', averia: 'La impresora da una avería: apágala y enciéndela.', ocupada: 'La impresora está ocupada con otro programa (la caja).', permiso: 'La impresora necesita permiso: pulsa «Conectar la impresora» y acepta.', corte: 'La impresora se ha cortado a mitad del ticket.' };
   let bien = false;
   async function conApp(t, { via, ip, clave, repite }, datos) {
     let r; try { r = await app.pide(t, { destino: { via, ip }, datos, clave, repite }, via === 'usb' ? 60000 : 25000); } catch (e) { bien = false; avisa(); throw e; }
     if (bien !== !!r.ok) { bien = !!r.ok; avisa(); } if (!r.ok) throw Object.assign(new Error(MOTIVOS[r.motivo] || MOTIVOS.conexion), { enviado: !!r.enviado }); return r;
   }
   /** Las impresoras que ve la app: { red: [direcciones], usb: [nombres] }. */
-  async function busca() { const v = (await app.pide('busca')).impresoras || []; return { red: v.filter((x) => x.via === 'red').map((x) => x.ip), usb: v.filter((x) => x.via === 'usb').map((x) => x.nombre) }; }
+  async function busca() { bien = false; const v = (await app.pide('busca')).impresoras || []; return { red: v.filter((x) => x.via === 'red').map((x) => x.ip), usb: v.filter((x) => x.via === 'usb').map((x) => x.nombre) }; }
   /** Pide permiso y conecta. Tiene que salir de un toque de la persona (lo exige el navegador). */
   async function conectar(via, op = {}) {
     if (via === 'red' || via === 'usb') { await conApp('estado', { via, ip: op.ip }); return; }

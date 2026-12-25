@@ -9,6 +9,8 @@
   color-scheme: light;
   --z: 1; --vw: calc(100vw / var(--z)); --vh: calc(100dvh / var(--z)); /* tamaño elegido en Ajustes: con zoom, 100vw y 100vh se pasan de la pantalla */
 }
+/* El motor de fábrica de un terminal con Android 13 es de 2022: sin dvh ni :has(). Lo que coloca la pantalla no puede depender de ellos. */
+@supports not (height: 100dvh) { :root { --vh: calc(100vh / var(--z)); } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
@@ -237,7 +239,7 @@ textarea:focus { border-color: var(--menta); outline: none; box-shadow: 0 0 0 3p
 .al-ed { display: flex; align-items: center; gap: 8px; margin: 0; min-height: 44px; padding: 6px 10px; border: 1.5px solid var(--linea); border-radius: 12px; font-weight: 500; font-size: 14px; cursor: pointer; transition: border-color .15s, background .15s; }
 .al-ed input { width: 18px; height: 18px; min-height: 0; accent-color: var(--menta); flex: none; }
 .al-ed img { width: 28px; height: 28px; flex: none; }
-.al-ed:has(input:checked) { border-color: var(--menta); background: #EEF7F1; font-weight: 600; }
+.al-ed.si { border-color: var(--menta); background: #EEF7F1; font-weight: 600; }
 .al-ed:has(input:focus-visible) { box-shadow: 0 0 0 3px rgba(23, 119, 63, .25); }
 .ed-estado { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 14px; }
 .ed-estado .check { margin: 0; }
@@ -261,7 +263,7 @@ textarea:focus { border-color: var(--menta); outline: none; box-shadow: 0 0 0 3p
 .tabla-legal th, .tabla-legal td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--linea); vertical-align: top; }
 .tabla-legal th { background: var(--fondo); }
 .tabla-legal tr:last-child td { border-bottom: 0; }
-.no-hay { min-height: 100svh; display: grid; align-content: center; justify-items: center; text-align: center; }
+.no-hay { min-height: 100vh; min-height: 100svh; display: grid; align-content: center; justify-items: center; text-align: center; }
 /* lo que escribe el cliente no se sale de su comanda ni cambia el sentido de lo de al lado */
 .com-nota, .com-nota-l, .com-ex { overflow: hidden; overflow-wrap: anywhere; unicode-bidi: isolate; }
 
@@ -347,13 +349,13 @@ button, .btn, label, summary { touch-action: manipulation; }
 @media (min-width: 640px) and (min-height: 700px) { .nota-secs { flex-wrap: wrap; } }
 @media (min-width: 901px) and (max-width: 1100px) { .barra .marca { display: none; } .pestanas button { padding: 6px 10px; font-size: 14.5px; } }
 @media (min-width: 901px) and (min-height: 540px) {
-  #v-app:has(> #p-comandas:not([hidden])), #v-app:has(> #p-nota:not([hidden])) { height: var(--vh); display: flex; flex-direction: column; }
+  #v-app.columnas-solas { height: var(--vh); display: flex; flex-direction: column; }
   #p-comandas, #p-nota { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: 14px; padding-bottom: 14px; }
   .columnas, .nota-hoja { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
   .columna, .nota-platos, .nota-pedido { overflow-y: auto; overscroll-behavior: contain; }
   .columna { padding-top: 0; } .columna h2 { position: sticky; top: 0; z-index: 1; margin: 0 -12px; padding: 12px 16px 8px; background: #FBF8F3; }
   .nota-carta { display: flex; flex-direction: column; min-height: 0; } .nota-platos { flex: 1; padding: 2px 4px 12px 2px; }
   .nota-pedido { display: flex; flex-direction: column; } .nota-lineas:not(:empty), #notaVacia { flex: 1 0 auto; } .nota-pedido { padding-bottom: 0; } .nota-pie { position: sticky; bottom: 0; margin: 14px -16px 0; padding: 10px 16px 16px; background: var(--papel); }
-  #v-app:has(#guardar:not([hidden])) > :is(#p-comandas, #p-nota) { padding-bottom: 92px; }
+  #v-app.columnas-solas.con-guardar > main { padding-bottom: 92px; }
 }
 @media (pointer: coarse) { .btn-peq, .pestanas button, .nota-secs button { min-height: 48px; } .paso { width: 48px; height: 48px; } }

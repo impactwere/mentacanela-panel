@@ -492,6 +492,7 @@
     const t = b.dataset.pestana;
     $$('[data-pestana]').forEach((x) => { if (x === b) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
     for (const k of ['comandas', 'nota', 'carta', 'movil', 'mesas', 'ajustes']) $(`#p-${k}`).hidden = k !== t;
+    $('#v-app').classList.toggle('columnas-solas', t === 'comandas' || t === 'nota'); // en esas dos cada columna se mueve sola
     if (t === 'nota') pintaNota();
     if (t === 'mesas') pintaQRs();
     if (t === 'movil') pintaProbar();
@@ -585,7 +586,7 @@
     } catch (_) { toast('No se ha podido guardar. Revisa la conexión y vuelve a intentarlo.', true); return false; }
   }
   function marcaSucio(si) {
-    sucio = si; $('#barraGuardar').hidden = !si;
+    sucio = si; $('#barraGuardar').hidden = !si; $('#v-app').classList.toggle('con-guardar', si);
   }
   // con el cursor en un precio, la rueda del ratón lo cambiaba sin querer al bajar por la lista: se suelta el campo y la página baja
   document.addEventListener('wheel', (e) => { const a = document.activeElement; if (a && a.type === 'number' && a === e.target) a.blur(); }, { passive: true, capture: true });
@@ -666,7 +667,7 @@
     op.hidden = !gs.length; op.textContent = gs.length ? `Opciones: ${gs.map((g) => g.nombre).join(', ')}. Para cambiarlas, pide a ImpactWere que lo ajuste en la ficha.` : '';
     const caja = $('#e-alerg'); caja.innerHTML = ''; const PL = window.MCPlantillas; const tiene = new Set(p.alergenos || []);
     for (const [aid, nom] of (PL ? PL.ALERGENOS : [])) {
-      const l = el('label', 'al-ed'); const i = el('input'); i.type = 'checkbox'; i.value = aid; i.checked = tiene.has(aid);
+      const l = el('label', 'al-ed'); const i = el('input'); i.type = 'checkbox'; i.value = aid; i.checked = tiene.has(aid); const marca = () => l.classList.toggle('si', i.checked); marca(); i.addEventListener('change', marca);
       const im = el('img'); im.src = PL.icoAl(aid); im.alt = ''; im.width = 30; im.height = 30;
       l.append(i, im, el('span', '', nom)); caja.append(l);
     }
@@ -873,19 +874,29 @@
     $('#apAyuda').textContent = VIAS[aparato.via][1]; const d = directa(), si = T.conectada(aparato.via);
     $('#apAutoL').hidden = $('#apConecta').hidden = !d; $('#apTildesL').hidden = aparato.via === 'sistema'; $('#apConecta').textContent = aparato.via === 'red' ? 'Buscar la impresora' : si ? 'Cambiar de impresora' : 'Conectar la impresora';
     $('#apIpL').hidden = aparato.via !== 'red'; if (document.activeElement !== $('#apIp')) $('#apIp').value = aparato.ip; if (aparato.via !== 'red') $('#apHalladas').replaceChildren();
-    $('#apEstado').textContent = d ? (si ? 'Impresora conectada.' : 'Impresora sin conectar.') : ''; $('#b-impresora').hidden = !(d && aparato.auto && !si);
+    if (si) sinHallar = ''; $('#apEstado').textContent = d ? (si ? 'Impresora conectada.' : sinHallar || 'Impresora sin conectar.') : ''; $('#b-impresora').hidden = !(d && aparato.auto && !si);
     const v = navigator.userAgent.match(/(Android [\d.]+|Windows NT [\d.]+|Mac OS X [\d_]+|iPhone OS [\d_]+)/), n = navigator.userAgent.match(/(Edg|Chrome|Firefox|Version)\/(\d+)/);
     $('#apDatos').textContent = `Pantalla de ${innerWidth} × ${innerHeight} (densidad ${devicePixelRatio}), ${matchMedia('(pointer: coarse)').matches ? 'táctil' : 'con ratón'}. ${v ? v[1].replace(/_/g, '.') : 'Sistema desconocido'}, ${n ? `${n[1]} ${n[2]}` : 'navegador desconocido'}${/; wv\)/.test(navigator.userAgent) ? ' dentro de otra app' : ''}. Puede imprimir por: ${T.vias().join(', ')}.`;
   }
+  /** Por qué no se llega a la impresora, si se puede saber. La red de este aparato la dice la app («192.168.0.34/24»; las primeras versiones no la decían). */
+  let sinHallar = '';
+  async function pista(ip) {
+    if (ip === '192.168.1.123') return 'Esa dirección la pone la impresora cuando no está conectada al router: mira su cable de red.'; // guía de Epos Now de la POS80GX
+    let v; try { v = (await window.MCApp.pide('datos')).redes; } catch (_) { /* sin pista */ } if (!Array.isArray(v)) return '';
+    if (!v.length) return 'Este aparato no está conectado a la red del local: mira su wifi o su cable.';
+    const num = (x) => x.split('.').reduce((a, b) => a * 256 + Number(b), 0), mias = v.map((x) => x.split('/')).map(([yo, n]) => ({ yo, t: 2 ** (32 - n) })), cual = [...new Set(mias.map((r) => r.yo.replace(/\d+$/, 'x')))].join(' y ');
+    if (!ip) return `Se ha buscado en la red de este aparato (${cual}). Para saber la dirección de la impresora: apágala, mantén pulsado el botón «Feed» y enciéndela; la imprime en una hoja. Si pone 192.168.1.123, no está conectada al router.`;
+    return mias.some((r) => Math.floor(num(r.yo) / r.t) === Math.floor(num(ip) / r.t)) ? '' : `Esa dirección no es de la red de este aparato (${cual}): los dos tienen que estar en el mismo router.`;
+  }
   /** Con cable de red: la busca en la red del local. Si hay una, es esa; si hay varias, se elige en los ajustes. */
   async function buscaImpresora() {
-    const b = $('#apConecta'); b.disabled = true; b.textContent = 'Buscando…'; $('#apHalladas').replaceChildren(); let v; try { v = (await T.busca()).red; } finally { b.disabled = false; }
-    if (!v.length) throw new Error('No se ha encontrado ninguna impresora en la red. Mira que esté encendida, con el cable de red puesto y en el mismo router que este aparato.');
+    const b = $('#apConecta'); b.disabled = true; b.textContent = 'Buscando…'; sinHallar = ''; $('#apHalladas').replaceChildren(); let v; try { v = (await T.busca()).red; } finally { b.disabled = false; }
+    if (!v.length) { sinHallar = await pista(''); throw new Error('No se ha encontrado ninguna impresora en la red. Mira que esté encendida, con el cable de red puesto y en el mismo router que este aparato.'); }
     if (v.length === 1) { aparato.ip = v[0]; guardaAparato(); return true; }
     $('#apHalladas').replaceChildren(...v.map((ip) => { const x = el('button', 'btn btn-peq btn-2', ip); x.type = 'button'; x.addEventListener('click', () => ponIp(ip)); return x; }));
     $('[data-pestana=ajustes]').click(); toast('Hay varias impresoras: elige la de la barra e imprime una prueba.', true); return false;
   }
-  async function ponIp(ip) { aparato.ip = ip; guardaAparato(); $('#apIp').value = ip; try { await T.conectar('red', aparato); toast('Impresora conectada'); vacia(); } catch (e) { toast(motivoImpresora(e), true); } pintaAparato(); }
+  async function ponIp(ip) { aparato.ip = ip; guardaAparato(); $('#apIp').value = ip; try { await T.conectar('red', aparato); toast('Impresora conectada'); vacia(); } catch (e) { sinHallar = await pista(ip); toast(sinHallar || motivoImpresora(e), true); } pintaAparato(); }
   $('#apIp').addEventListener('change', (e) => { const v = e.target.value.trim().replace(/,/g, '.'); if (!v) { aparato.ip = ''; guardaAparato(); pintaAparato(); } else if (/^(10|172|192)(\.\d{1,3}){3}$/.test(v)) ponIp(v); else toast('Esa dirección no es de la red del local. Suele empezar por 192.168.', true); });
   async function conectaImpresora() { try { if (aparato.via === 'red' && !(await buscaImpresora())) { pintaAparato(); return; } await T.conectar(aparato.via, aparato); toast('Impresora conectada'); if (pendientes.size) vacia(); } catch (e) { if (!e || !['NotFoundError', 'AbortError'].includes(e.name)) toast(`No se ha podido conectar. ${motivoImpresora(e)}`, true); } pintaAparato(); }
   $('#apTam').addEventListener('change', (e) => { aparato.tam = e.target.value; guardaAparato(); ponTam(); });
@@ -898,7 +909,7 @@
   $('#apAuto').addEventListener('change', (e) => { aparato.auto = e.target.checked; aparato.desde = Date.now(); if (!aparato.auto) { pendientes.clear(); pintaPendientes(); } guardaAparato(); pintaAparato(); }); // «desde»: los de antes de activarlo no se imprimen solos
   $('#apSinTildes').addEventListener('change', (e) => { aparato.tildes = !e.target.checked; guardaAparato(); });
   $('#apConecta').addEventListener('click', conectaImpresora); $('#b-impresora').addEventListener('click', conectaImpresora);
-  $('#apPrueba').addEventListener('click', async () => { try { await T.imprimir(T.prueba(), aparato); if (directa()) toast('Prueba enviada a la impresora'); } catch (e) { toast(`No se ha impreso. ${motivoImpresora(e)}`, true); } pintaAparato(); });
+  $('#apPrueba').addEventListener('click', async () => { try { const r = await T.imprimir(T.prueba(), aparato); if (directa()) toast(r && r.impreso === false ? 'Prueba enviada, pero la impresora no confirma. Mira si ha salido el papel.' : 'Prueba enviada a la impresora'); } catch (e) { toast(`No se ha impreso. ${motivoImpresora(e)}`, true); } pintaAparato(); });
   $('#apPantalla').hidden = !document.documentElement.requestFullscreen;
   $('#apPantalla').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => toast('Este aparato no deja poner la pantalla completa.', true)); });
   T.alCambiar(pintaAparato); T.recuerda(aparato.via, aparato).catch(() => {}).finally(pintaAparato);
