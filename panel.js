@@ -14,8 +14,20 @@
   const WEB = String(cfg.web || 'https://impactwere.com/mentacanela/').replace(/\/?$/, '/');
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const anuncia = (t) => { $('#anuncio').textContent = t; };
+  const icono = (n) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', `#i-${n}`); s.append(u); return s; };
   let tToast = 0;
-  function toast(t, mal) { const x = $('#toast'); x.textContent = t; x.classList.toggle('mal', !!mal); x.hidden = false; clearTimeout(tToast); tToast = setTimeout(() => { x.hidden = true; }, mal ? 6000 : 3000); }
+  /** Dónde va el aviso: en Comandas, en el hueco del menú lateral si cabe, que ahí no tapa ninguna mesa ni se pulsa «Deshacer» sin querer. Si no, arriba y debajo de las franjas. */
+  function bajaToast() {
+    const x = $('#toast'), ultimo = $('.carril button:last-of-type'); x.style.setProperty('--tiras', `${$('.tiras').offsetHeight}px`);
+    x.classList.toggle('al-lado', !x.hidden && !x.classList.contains('mal') && !$('#p-comandas').hidden);
+    if (x.classList.contains('al-lado') && x.getBoundingClientRect().top < ultimo.getBoundingClientRect().bottom + 4) x.classList.remove('al-lado');
+  }
+  if (window.ResizeObserver) new ResizeObserver(bajaToast).observe($('.tiras'));
+  /** Aviso corto. Con «accion» ([texto, qué hace]) lleva un botón, para deshacer lo que se acaba de tocar. */
+  function toast(t, mal, accion) {
+    const x = $('#toast'), b = x.lastElementChild; x.firstElementChild.textContent = t; x.classList.toggle('mal', !!mal); b.hidden = !accion; b.textContent = accion ? accion[0] : ''; b.onclick = accion ? () => { x.hidden = true; accion[1](); } : null;
+    x.hidden = false; bajaToast(); clearTimeout(tToast); tToast = setTimeout(() => { x.hidden = true; }, mal || accion ? 6000 : 3000);
+  }
 
   // logotipo en línea (mismo origen) para que tome el color del sitio donde va
   fetch('img/logo.svg').then((r) => r.text()).then((svg) => {
@@ -23,7 +35,7 @@
     $$('[data-logo]').forEach((e) => { e.innerHTML = svg; const s = e.querySelector('svg'); if (s) { s.setAttribute('role', 'img'); s.setAttribute('aria-label', 'MentaCanela'); } });
   }).catch(() => {});
 
-  const vistas = ['config', 'demo', 'entrar', 'alta', 'codigo', 'clave', 'nopermiso', 'app'];
+  const vistas = ['config', 'entrar', 'alta', 'codigo', 'clave', 'nopermiso', 'app'];
   function ver(v) {
     for (const x of vistas) $(`#v-${x}`).hidden = x !== v;
     if (v !== 'app') { const f = $(`#v-${v} input:not([hidden])`) || $(`#v-${v} .btn`) || $(`#v-${v} h1`); if (f) f.focus(); }
@@ -116,7 +128,7 @@
     return r.length < 6 || new Set(r).size < 5 || seguidas > r.length / 2 ? 'Es fácil de adivinar: no uses el nombre del local, tu correo, números seguidos ni letras repetidas.' : '';
   }
 
-  let salirFn = () => { sessionStorage.removeItem('mc-panel-demo'); location.reload(); };
+  let salirFn = () => location.reload();
   function entrarSupabase() {
     if (!window.supabase) { ver('config'); return; }
     // Cada petición, 12 segundos como mucho: con la wifi colgada, un botón no puede quedarse esperando para siempre.
@@ -276,17 +288,15 @@
   $$('[data-salir]').forEach((b) => b.addEventListener('click', () => { if (sucio && !confirm('Tienes cambios sin guardar. ¿Salir igualmente?')) return; sucio = false; salirFn(); }));
 
   // ================================================================ sonido y pantalla encendida
-  let audio = null, sonido = false;
-  function activaSonido() {
-    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); sonido = true; } catch (_) { sonido = false; }
-    const b = $('#b-sonido'); b.setAttribute('aria-pressed', String(sonido)); b.textContent = sonido ? '🔔 Sonido activado' : '🔔 Activar sonido';
-  }
+  // Apagado de salida; se enciende en Ajustes y se recuerda en este aparato. El navegador no deja sonar hasta el primer toque; la app, sí.
+  let audio = null;
+  function despiertaAudio() { if (!aparato.sonido) return; try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state !== 'running') audio.resume(); } catch (_) { /* sin sonido */ } }
+  document.addEventListener('pointerdown', despiertaAudio, { capture: true, passive: true });
   function suena(tipo) {
-    if (!sonido || !audio) return;
+    if (!aparato.sonido || !audio) return;
     const notas = tipo === 'recuerda' ? [740] : [660, 880, 1175];
     notas.forEach((f, i) => { const o = audio.createOscillator(), g = audio.createGain(); const t = audio.currentTime + i * 0.17; o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.17); });
   }
-  $('#b-sonido').addEventListener('click', () => { if (sonido) { sonido = false; const b = $('#b-sonido'); b.setAttribute('aria-pressed', 'false'); b.textContent = '🔔 Activar sonido'; } else { activaSonido(); suena('pedido'); } });
   let bloqueo = null;
   async function pantallaEncendida() { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') bloqueo = await navigator.wakeLock.request('screen'); } catch (_) { /* no disponible */ } }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !$('#v-app').hidden) pantallaEncendida(); });
@@ -296,27 +306,27 @@
   let guardada = copia(F0), borrador = copia(F0), sucio = false, arrancado = false;
 
   async function dentro(f) {
-    fuente = f; ver('app'); if (window.MCApp) { activaSonido(); window.MCApp.pide('dentro', { si: true }).catch(() => {}); } // la app deja sonar sin tocar nada y sigue viva detrás de otra
-    $('#demoAviso').hidden = modo !== 'local';
-    if (cfg.modo === 'red') $('#demoAviso').textContent = 'Demo con el móvil · Usa datos de prueba. Abre «Probar con el móvil», escanea el QR de una mesa y pide desde el móvil.';
-    $('#b-probar').hidden = !fuente.probar; $('[data-pestana="movil"]').hidden = modo === 'supabase'; // esa pestaña es de la demo
+    fuente = f; ver('app'); despiertaAudio(); if (window.MCApp) window.MCApp.pide('dentro', { si: true }).catch(() => {}); // la app sigue viva detrás de otra
+    const demo = modo !== 'supabase'; $('#demoAviso').hidden = $('#cajaDemo').hidden = !demo; $$('[data-probar]').forEach((b) => { b.hidden = !fuente.probar; });
+    if (window.MCApp) $$('#cajaQR, [data-pestana="movil"]').forEach((x) => x.remove()); // los QR se imprimen desde un ordenador
     pantallaEncendida();
     try { const p = await fuente.cargarParche(); if (p) { const C = MC.aplicaParche(F0, p); if (MC.cartaValida(C)) { guardada = C; sincronizado = parcheDe(C); verActual = p.ver || 0; apuntaVersion(p); } } } catch (_) { toast('No se ha podido leer la carta guardada: se usa la de la ficha.', true); }
     borrador = copia(guardada);
-    pintaCarta(); pintaAjustes(); pintaFiltro(); pintaComandas();
+    pintaCarta(); pintaAjustes(); pintaComandas();
     await fuente.escuchar(llega);
     if (fuente.devoluciones) { pintaDevolver(); setInterval(pintaDevolver, 30000); pintaPasarela(); }
     setTimeout(() => { arrancado = true; }, 1500);
     pintaComandas();
     // una pantalla que no se cierra nunca no puede ir acumulando pedidos (y notas) de días: se quitan los de más de 12 horas
     setInterval(() => { const corte = Date.now() - 12 * 3600e3; let quita = false; for (const p of pedidos.values()) if (p.ts < corte) { pedidos.delete(p.id); quita = true; } pintaComandas(!quita); compruebaConexion(); }, 30000);
-    setInterval(() => { if ([...pedidos.values()].some((p) => p.estado === 'nuevo' && Date.now() - p.ts > 60000)) suena('recuerda'); }, 45000);
+    setInterval(() => { if ([...pedidos.values()].some((p) => porHacer(p) && Date.now() - p.ts > 60000)) suena('recuerda'); }, 45000);
     setInterval(compruebaConexion, 5000);
     setInterval(() => traeCarta().catch(() => {}), 15000);
   }
   function compruebaConexion() {
     const mal = !navigator.onLine || (fuente && fuente.sinRed());
-    const c = $('#conexion'); c.dataset.ok = mal ? 'no' : 'si'; c.lastElementChild.textContent = mal ? 'Sin conexión' : cfg.modo === 'red' ? 'Demo con el móvil (wifi)' : cfg.modo === 'nube' ? 'Demo en internet' : modo === 'local' ? 'Modo prueba (este navegador)' : 'Conectado';
+    const c = $('#conexion'); c.dataset.ok = mal ? 'no' : 'si'; c.hidden = !mal;
+    c.lastElementChild.textContent = mal ? 'Sin conexión: los pedidos nuevos no están llegando. Se vuelve a intentar solo.' : cfg.modo === 'red' ? 'Demo con el móvil (wifi)' : cfg.modo === 'nube' ? 'Demo en internet' : modo === 'local' ? 'Modo prueba (este navegador)' : 'Conectado';
   }
 
   // versiones de la carta que ha visto este panel: cada pedido se revisa con la que estaba vigente cuando se hizo
@@ -359,7 +369,7 @@
       p.rev = revisa(p);
       pedidos.set(p.id, p);
       if (aparato.auto && directa() && p.estado === 'nuevo' && !salieron()[p.id] && (reciente || p.ts > aparato.desde)) encola(p); // también los que entraron con el panel cerrado o recargando
-      if (reciente) { p.recien = true; if (window.MCApp) window.MCApp.avisa(`Pedido nuevo · ${mesaTxt(p.mesa)}`, `${p.rev.lineas.reduce((s, l) => s + (Number(l.cant) || 0), 0)} productos · ${MC.euros(p.rev.total ?? Number(p.total))}`); suena('pedido'); anuncia(`Pedido nuevo de la ${p.mesa === 'barra' ? 'barra' : `mesa ${p.mesa}`}`); }
+      if (reciente) { p.recien = true; if (window.MCApp) window.MCApp.avisa(`Pedido nuevo · ${mesaTxt(p.mesa)}`, `${p.rev.lineas.reduce((s, l) => s + (Number(l.cant) || 0), 0)} productos · ${MC.euros(p.rev.total ?? Number(p.total))}`, aparato.sonido); suena('pedido'); if ($('#p-comandas').hidden) toast(`Pedido nuevo · ${mesaTxt(p.mesa)}`, false, ['Ver', () => $('[data-pestana=comandas]').click()]); anuncia(`Pedido nuevo de la ${p.mesa === 'barra' ? 'barra' : `mesa ${p.mesa}`}`); }
       pintaLuego();
     } else if (ev.t === 'estado') {
       const p = pedidos.get(ev.id);
@@ -373,101 +383,136 @@
   }
 
   // ================================================================ utilidades de hora y mesa
-  const hace = (ts) => { const m = Math.max(0, Math.round((Date.now() - ts) / 60000)); return m < 1 ? 'ahora mismo' : m < 60 ? `hace ${m} min` : `hace ${Math.floor(m / 60)} h ${m % 60} min`; };
+  const minutos = (ts) => Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  const espera = (ts) => { const m = minutos(ts); return m < 1 ? 'Ahora' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
   const hora = (ts) => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(new Date(ts));
   const mesaTxt = (m) => (m === 'barra' ? 'Barra' : `Mesa ${m}`);
 
   // ================================================================ comandas
-  let verTodosServidos = false;
-  function pintaFiltro() {
-    const s = $('#filtroMesa'); const v = s.value; s.innerHTML = '';
-    const o0 = el('option', '', 'Todas las mesas'); o0.value = ''; s.append(o0);
-    for (let i = 1; i <= guardada.mesas; i++) { const o = el('option', '', `Mesa ${i}`); o.value = String(i); s.append(o); }
-    const ob = el('option', '', 'Barra'); ob.value = 'barra'; s.append(ob);
-    s.value = [...s.options].some((o) => o.value === v) ? v : '';
-  }
-  $('#filtroMesa').addEventListener('change', () => pintaComandas());
+  let verTodos = false, ultimoToque = 0;
+  // Un pedido está por hacer o está listo. «preparando» ya no se usa, pero la base de datos lo admite: si llega uno así, sigue por hacer.
+  const porHacer = (p) => p.estado === 'nuevo' || p.estado === 'preparando';
+  const importe = (p) => p.rev.total ?? Number(p.total), debe = (p) => p.pago === 'efectivo' && !p.pagado;
+  const quieto = matchMedia('(prefers-reduced-motion: reduce)');
+  function ponEspera(e, p) { const m = minutos(p.ts); e.textContent = espera(p.ts); e.dataset.edad = m >= 10 ? 'tarde' : m >= 5 ? 'tarda' : 'bien'; }
   function pintaComandas(soloTiempos) {
-    const filtro = $('#filtroMesa').value;
-    const todos = [...pedidos.values()];
-    const vivos = todos.filter((p) => p.estado !== 'cancelado');
-    // resumen del día
-    const porCobrar = vivos.filter((p) => p.pago === 'efectivo' && !p.pagado).reduce((s, p) => s + (p.rev.total ?? Number(p.total)), 0);
-    const cobrado = vivos.filter((p) => p.pagado && !p.pagoPrueba).reduce((s, p) => s + (p.rev.total ?? Number(p.total)), 0);
-    const movilDemo = vivos.filter((p) => p.pago === 'movil' && p.pagoDemo).reduce((s, p) => s + (p.rev.total ?? Number(p.total)), 0);
-    const r = $('#resumen'); r.innerHTML = '';
-    const dato = (t, v) => { const d = el('div', 'dato'); d.append(el('small', '', t), el('b', '', v)); r.append(d); };
-    dato('Pedidos (últimas 12 h)', String(vivos.length));
-    dato('Mesas con pedido abierto', String(new Set(vivos.filter((p) => p.estado !== 'servido').map((p) => p.mesa)).size));
-    dato('Por cobrar en efectivo', MC.euros(porCobrar));
-    dato('Cobrado', MC.euros(cobrado));
-    if (movilDemo) dato('Con el móvil (simulado)', MC.euros(movilDemo));
-    const nNuevos = vivos.filter((p) => p.estado === 'nuevo').length;
-    const bur = $('#numNuevos'); bur.hidden = !nNuevos; bur.textContent = nNuevos;
-    document.title = `${nNuevos ? `(${nNuevos}) ` : ''}Comandas · MentaCanela`;
-    if (soloTiempos) { $$('.com-hora').forEach((h) => { const p = pedidos.get(h.closest('.comanda').dataset.id); if (p) h.textContent = `${hace(p.ts)} · ${hora(p.ts)}`; }); return; }
-    const pasa = (p) => !filtro || String(p.mesa) === filtro;
-    const col = { nuevo: [], preparando: [], servido: [] };
-    for (const p of vivos) if (pasa(p) && col[p.estado]) col[p.estado].push(p);
-    col.nuevo.sort((a, b) => a.ts - b.ts); col.preparando.sort((a, b) => a.ts - b.ts); col.servido.sort((a, b) => b.ts - a.ts);
-    $('#nNuevo').textContent = col.nuevo.length; $('#nPrep').textContent = col.preparando.length; $('#nServ').textContent = col.servido.length;
-    for (const k of Object.keys(col)) {
-      const l = $(`#l-${k}`); l.innerHTML = '';
-      const lista = k === 'servido' && !verTodosServidos ? col[k].slice(0, 6) : col[k];
-      lista.forEach((p) => { try { l.append(tarjeta(p)); } catch (e) { const m = el('article', 'comanda'); m.dataset.id = p.id; m.append(el('p', 'com-alerta', `⚠ El pedido #${p.codigo || '—'} ha llegado mal: pregunta en la ${mesaTxt(p.mesa).toLowerCase()}.`)); l.append(m); console.warn('Pedido ilegible', e); } }); // uno roto no esconde los demás
-      if (k === 'servido' && col[k].length > 6) { const b = el('button', 'btn btn-2 btn-peq mas-servidos', verTodosServidos ? 'Ver menos' : `Ver los ${col[k].length}`); b.type = 'button'; b.addEventListener('click', () => { verTodosServidos = !verTodosServidos; pintaComandas(); }); l.append(b); }
-    }
-    $('#sinPedidos').hidden = vivos.length > 0;
+    const vivos = [...pedidos.values()].filter((p) => p.estado !== 'cancelado'), haz = vivos.filter(porHacer).sort((a, b) => a.ts - b.ts), hechos = vivos.filter((p) => !porHacer(p)).sort((a, b) => b.ts - a.ts);
+    const bur = $('#numNuevos'); bur.hidden = !haz.length; bur.textContent = haz.length; $('#nNuevo').textContent = haz.length; $('#nServ').textContent = hechos.length;
+    document.title = `${haz.length ? `(${haz.length}) ` : ''}Comandas · MentaCanela`;
+    if (soloTiempos) { for (const p of haz) if (p.nodo) ponEspera($('.com-hora', p.nodo), p); return; }
+    cuelga(haz); pintaListos(hechos); $('#sinPedidos').hidden = haz.length > 0; $('#sinListos').hidden = hechos.length > 0;
   }
-  let ultimoToque = 0;
+  /** El tique de un pedido. Se guarda y solo se rehace si algo ha cambiado: así no parpadea ni pierde el foco cada vez que entra otro. Que haya salido su ticket se
+      apunta sin rehacerlo: si justo entonces hay un dedo en «Listo», ese toque se perdería. */
+  const marcaTicket = (p) => { const tk = $('.com-ticket', p.nodo); if (!tk || tk.disabled) return; tk.lastElementChild.textContent = p.impreso ? 'Ticket ✓' : 'Ticket'; tk.setAttribute('aria-label', tk.getAttribute('aria-label').replace(/^(Volver a imprimir|Imprimir)/, p.impreso ? 'Volver a imprimir' : 'Imprimir')); };
+  function nodoDe(p) {
+    const f = [porHacer(p), p.pagado, p.pago, p.pagoMetodo, p.pagoPrueba].join(); if (p.nodo && p.firma === f) { marcaTicket(p); return p.nodo; }
+    try { p.nodo = tarjeta(p); } catch (e) { const m = el('article', 'comanda'); m.dataset.id = p.id; m.append(el('span', 'com-hora'), el('p', 'com-alerta', `⚠ El pedido #${p.codigo || '—'} ha llegado mal: pregunta en la ${mesaTxt(p.mesa).toLowerCase()}.`)); p.nodo = m; console.warn('Pedido ilegible', e); } // uno roto no esconde los demás
+    p.firma = f; return p.nodo;
+  }
+  /** Reparte los tiques en las columnas que caben: cada uno, del más antiguo al más nuevo, va a la que está más corta. */
+  let columnas = 1;
+  const caben = () => { const z = $('#l-nuevo'); return z.clientWidth ? getComputedStyle(z).gridTemplateColumns.split(' ').length : columnas; };
+  const largo = (p) => 6 + (p.nota ? 1.5 : 0) + (p.rev.ok && p.rev.cuadra ? 0 : 2) + p.rev.lineas.reduce((s, l) => s + 1.2 + (l.eleccion ? 0.7 : 0) + (l.nota ? 0.7 : 0), 0);
+  function cuelga(v) {
+    const z = $('#l-nuevo'); columnas = caben(); const mueve = !quieto.matches && z.clientWidth && v.length < 40, antes = new Map();
+    if (mueve) for (const n of $$('.comanda', z)) antes.set(n, n.getBoundingClientRect());
+    const cols = Array.from({ length: columnas }, () => ({ alto: 0, nodos: [] }));
+    for (const p of v) { const c = cols.reduce((a, b) => (b.alto < a.alto ? b : a)); c.alto += largo(p); c.nodos.push(nodoDe(p)); ponEspera($('.com-hora', p.nodo), p); }
+    while (z.children.length > columnas) z.lastElementChild.remove();
+    while (z.children.length < columnas) z.append(el('div', 'colgados'));
+    cols.forEach((c, k) => { // solo se mueve lo que cambia de sitio, por lo mismo
+      const d = z.children[k]; for (const n of [...d.children]) if (!c.nodos.includes(n)) n.remove();
+      c.nodos.forEach((n, i) => { if (d.children[i] !== n) d.insertBefore(n, d.children[i] || null); });
+    });
+    if (mueve) for (const [n, a] of antes) if (n.isConnected) { const b = n.getBoundingClientRect(), x = a.left - b.left, y = a.top - b.top; if (x || y) n.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2, .8, .2, 1)' }); }
+  }
+  if (window.ResizeObserver) new ResizeObserver(() => { if (caben() !== columnas) pintaComandas(); }).observe($('#l-nuevo')); // al girar la tablet caben otras
+  /** Los que ya han salido: arriba los que faltan por cobrar, y debajo los cobrados. */
+  function pintaListos(v) {
+    const z = $('#l-servido'), falta = v.filter(debe), hecho = v.filter((p) => !debe(p)), suma = (x) => MC.euros(x.reduce((s, p) => s + importe(p), 0));
+    const grupo = (t, lista, total, tope) => { // con cientos, solo los últimos: el resto, si se pide
+      const s = el('section', 'listos'), h = el('h2', '', t); h.append(el('b', '', total)); s.append(h, ...(verTodos ? lista : lista.slice(0, tope)).map(nodoDe));
+      if (lista.length > tope) { const b = el('button', 'btn btn-2 btn-peq mas-servidos', verTodos ? 'Ver menos' : `Ver los ${lista.length}`); b.type = 'button'; b.addEventListener('click', () => { verTodos = !verTodos; pintaComandas(); }); s.append(b); }
+      return s;
+    };
+    const g = []; if (falta.length) g.push(grupo('Por cobrar', falta, suma(falta), 30));
+    if (hecho.length) g.push(grupo('Cobrados', hecho, suma(hecho.filter((p) => p.pagado && !p.pagoPrueba && !p.pagoDemo)), 12));
+    z.replaceChildren(...g);
+  }
+  /** Cambia el estado o el cobro y lo guarda. Cobrar no toca el estado: otra persona puede haberlo cambiado; y quizá lo cobró otra hace un momento. */
+  async function cambia(p, estado, extra = {}) {
+    const r = await fuente.cambiarEstado(p.id, estado, estado === p.estado && modo === 'supabase' ? Object.assign({ soloCobro: true }, extra) : extra);
+    p.estado = (r && r.estado) || estado; if (r && 'pagado' in r) p.pagado = !!r.pagado; else if ('pagado' in extra) p.pagado = extra.pagado;
+  }
+  const noGuardado = () => toast('No se ha podido guardar el cambio. Revisa la conexión.', true);
+  /** Botón que guarda algo. Al irse un tique, otro ocupa su sitio: un segundo toque impaciente no puede caer en él. */
+  function boton(txt, cls, fn, ico) {
+    const b = el('button', `btn ${cls || ''}`); b.type = 'button'; if (ico) b.append(icono(ico)); b.append(el('span', '', txt));
+    b.addEventListener('click', async () => { const ya = Date.now() - ultimoToque < 450; ultimoToque = Date.now(); if (ya) return; b.disabled = true; try { await fn(); ultimoToque = Date.now(); } catch (_) { noGuardado(); } finally { b.disabled = false; } });
+    return b;
+  }
+  const deshaz = (p, estado, extra) => ['Deshacer', async () => { try { await cambia(p, estado, extra); } catch (_) { noGuardado(); } pintaComandas(); }];
+  async function listo(p) { // el tique se descuelga mientras se guarda; si no se puede guardar, vuelve a su sitio
+    const n = p.nodo, antes = p.estado; n.classList.add('sale');
+    try { await Promise.all([cambia(p, 'servido'), new Promise((ok) => { setTimeout(ok, quieto.matches ? 0 : 200); })]); } finally { n.classList.remove('sale'); }
+    pintaComandas(); toast(`${mesaTxt(p.mesa)}, listo`, false, deshaz(p, antes)); anuncia(`Pedido de la ${mesaTxt(p.mesa).toLowerCase()} listo`);
+  }
+  async function cobra(p) { await cambia(p, p.estado, { pagado: true }); pintaComandas(); toast(`${mesaTxt(p.mesa)}: cobrado ${MC.euros(importe(p))}`, false, deshaz(p, p.estado, { pagado: false })); }
+  const pagoDe = (p) => (p.pago === 'movil'
+    ? el('span', `pago movil${p.pagado ? ' pagado' : ''}`, p.pagoDemo ? `${({ tarjeta: 'Tarjeta', bizum: 'Bizum', wallet: 'Apple/Google Pay' })[p.metodo] || 'Móvil'} · simulado` : p.pagoPrueba ? 'PRUEBA · no cobrado' : p.pagado ? `${p.pagoMetodo || 'Móvil'} · pagado` : 'Móvil · pendiente')
+    : el('span', `pago${p.pagado ? ' pagado' : ''}`, p.pagado ? 'Cobrado' : 'Por cobrar'));
+  const alertaDe = (p) => (!p.rev.ok ? el('p', 'com-alerta', `⚠ Este pedido no cuadra con la carta (${p.rev.errores[0]}). Confírmalo con la mesa antes de prepararlo.`)
+    : !p.rev.cuadra ? el('p', 'com-alerta', `⚠ El móvil decía ${MC.euros(p.total)}; con la carta son ${MC.euros(p.rev.total)}. Cobra ${MC.euros(p.rev.total)}.`) : '');
+  function botonesDe(p, haz) { // «Ticket» y «Listo»; lo demás, dentro de «Más»
+    const acc = el('div', 'com-acciones'), de = `de la ${mesaTxt(p.mesa).toLowerCase()}, pedido ${p.codigo || ''}`;
+    const tk = el('button', 'btn btn-2 com-ticket'); tk.type = 'button'; tk.append(icono('ticket'), el('span', '', p.impreso ? 'Ticket ✓' : 'Ticket')); tk.setAttribute('aria-label', `${p.impreso ? 'Volver a imprimir' : 'Imprimir'} el ticket ${de}`);
+    tk.addEventListener('click', async () => { const s = tk.lastElementChild, t = s.textContent; tk.disabled = true; s.textContent = T.elegida(aparato.via, aparato) ? 'Saliendo…' : 'Buscando…'; await imprimePedido(p); tk.disabled = false; s.textContent = p.impreso ? 'Ticket ✓' : t; });
+    acc.append(tk); if (haz) { const b = boton('Listo', 'com-listo', () => listo(p), 'hecho'); b.setAttribute('aria-label', `Listo: pedido ${de}`); acc.append(b); } else if (debe(p)) acc.append(boton('Cobrar', '', () => cobra(p)));
+    return acc;
+  }
   function tarjeta(p) {
-    const a = el('article', 'comanda'); a.dataset.estado = p.estado; a.dataset.id = p.id;
+    const haz = porHacer(p), a = el('article', `comanda${haz ? '' : ' fila'}`); a.dataset.estado = haz ? 'nuevo' : 'servido'; a.dataset.id = p.id;
     if (p.recien) { a.classList.add('recien'); p.recien = false; }
-    const cab = el('div', 'com-cab');
-    cab.append(el('span', 'com-mesa', mesaTxt(p.mesa)), el('span', 'com-cod', `#${p.codigo || '—'}`), el('span', 'com-hora', `${hace(p.ts)} · ${hora(p.ts)}`));
-    a.append(cab);
+    const mas = el('button', 'com-mas'); mas.type = 'button'; mas.append(icono('mas')); mas.setAttribute('aria-label', `Ver el pedido ${p.codigo || ''} entero, anularlo o cobrarlo`); mas.addEventListener('click', () => abreComanda(p));
+    const cab = el('div', 'com-cab'), mesa = el('span', 'com-mesa', mesaTxt(p.mesa)), dato = el('span', 'com-dato'); dato.append(el('span', 'com-cod', `#${p.codigo || '—'}`), ` · ${hora(p.ts)}`);
+    const pie = el('div', 'com-pie'); pie.append(el('span', 'com-total', MC.euros(importe(p)))); if (haz || !debe(p)) pie.append(pagoDe(p)); if (p.rev.lineas.some((l) => l.alcohol) || p.alcohol) pie.append(el('span', 'pago alcohol', '+18'));
+    if (!haz) { // ya ha salido: una fila, con lo justo para cobrar
+      cab.append(mesa, dato); a.append(cab, el('p', 'com-resumen', p.rev.lineas.map((l) => `${l.cant} ${l.nombre || l.id}`).join(', ')), pie, botonesDe(p, false), mas); return a;
+    }
+    cab.append(mesa, el('span', 'com-hora'), dato, mas); a.append(cab);
     const ul = el('ul', 'com-lineas');
     for (const l of p.rev.lineas) {
-      const li = el('li');
-      li.append(el('span', 'com-cant', `${l.cant}×`), el('span', 'com-n', l.nombre || l.id), el('span', 'com-imp', l.importe != null ? MC.euros(l.importe) : ''));
-      if (l.eleccion) li.append(el('span', 'com-ex', l.eleccion));
-      if (l.nota) li.append(el('span', 'com-nota-l', `«${l.nota}»`));
-      ul.append(li);
+      const li = el('li'); li.append(el('span', 'com-cant', String(l.cant)), el('span', 'com-n', l.nombre || l.id));
+      if (l.eleccion) li.append(el('span', 'com-ex', l.eleccion)); if (l.nota) li.append(el('span', 'com-nota-l', `«${l.nota}»`)); ul.append(li);
     }
-    a.append(ul);
-    if (p.nota) a.append(el('p', 'com-nota', `Nota: ${p.nota}`));
-    if (!p.rev.ok) a.append(el('p', 'com-alerta', `⚠ Este pedido no cuadra con la carta (${p.rev.errores[0]}). Confírmalo con la mesa antes de prepararlo.`));
-    else if (!p.rev.cuadra) a.append(el('p', 'com-alerta', `⚠ El móvil decía ${MC.euros(p.total)}; con la carta son ${MC.euros(p.rev.total)}. Cobra ${MC.euros(p.rev.total)}.`));
-    const pie = el('div', 'com-pie');
-    pie.append(el('span', 'com-total', MC.euros(p.rev.total ?? Number(p.total))));
-    const pg = p.pago === 'movil'
-      ? el('span', `pago movil${p.pagado ? ' pagado' : ''}`, p.pagoDemo ? `${({ tarjeta: 'Tarjeta', bizum: 'Bizum', wallet: 'Apple/Google Pay' })[p.metodo] || 'Móvil'} · simulado` : p.pagoPrueba ? 'PRUEBA · no cobrado' : p.pagado ? `${p.pagoMetodo || 'Móvil'} · pagado` : 'Móvil · pendiente')
-      : el('span', `pago${p.pagado ? ' pagado' : ''}`, p.pagado ? 'Efectivo · cobrado' : 'Efectivo · por cobrar');
-    pie.append(pg);
-    if (p.rev.lineas.some((l) => l.alcohol) || p.alcohol) pie.append(el('span', 'pago alcohol', '+18 · alcohol'));
-    const tk = el('button', 'btn btn-peq btn-2 com-ticket', p.impreso ? 'Ticket ✓' : 'Ticket'); tk.type = 'button'; tk.setAttribute('aria-label', `${p.impreso ? 'Volver a imprimir' : 'Imprimir'} el ticket de la ${mesaTxt(p.mesa).toLowerCase()}, pedido ${p.codigo || ''}`);
-    tk.addEventListener('click', async () => { tk.disabled = true; await imprimePedido(p); tk.disabled = false; }); pie.append(tk);
-    a.append(pie);
-    const acc = el('div', 'com-acciones');
-    // al mover una comanda, otra ocupa su sitio: un segundo toque impaciente no puede caer en ella
-    const boton = (txt, cls, fn) => { const b = el('button', `btn btn-peq ${cls || ''}`, txt); b.type = 'button'; b.addEventListener('click', async () => { if (Date.now() - ultimoToque < 450) { ultimoToque = Date.now(); return; } b.disabled = true; try { await fn(); ultimoToque = Date.now(); } catch (_) { toast('No se ha podido guardar el cambio. Revisa la conexión.', true); } finally { b.disabled = false; } }); acc.append(b); };
-    const cambia = async (estado, extra = {}) => { const r = await fuente.cambiarEstado(p.id, estado, estado === p.estado && modo === 'supabase' ? Object.assign({ soloCobro: true }, extra) : extra); /* cobrar no toca el estado: otra persona puede haberlo cambiado */ p.estado = (r && r.estado) || estado; if (r && 'pagado' in r) p.pagado = !!r.pagado; /* quizá lo cobró otra persona hace un momento */ else if ('pagado' in extra) p.pagado = extra.pagado; pintaComandas(); };
-    if (p.estado === 'nuevo') { boton('Empezar a preparar', '', () => cambia('preparando')); boton('Anular', 'btn-peligro', async () => { if (confirm(`¿Anular el pedido #${p.codigo} de la ${mesaTxt(p.mesa).toLowerCase()}? Avisa a la mesa: el cliente no lo ve en su móvil.${p.pago === 'movil' && p.pagado && !p.pagoDemo ? ` Ya está pagado: hay que devolver ${MC.euros(p.total)} desde el banco.` : ''}`)) { await cambia('cancelado'); pintaDevolver(); } }); }
-    if (p.estado === 'preparando') { boton('Servido', '', () => cambia('servido')); boton('Volver a nuevos', 'btn-2', () => cambia('nuevo')); }
-    if (p.estado === 'servido') {
-      if (p.pago === 'efectivo' && !p.pagado) boton('Cobrado en efectivo', '', () => cambia('servido', { pagado: true }));
-      boton('Volver a preparando', 'btn-2', () => cambia('preparando'));
-    }
-    if (p.estado !== 'servido' && p.pago === 'efectivo' && !p.pagado) boton('Ya ha pagado', 'btn-2', () => cambia(p.estado, { pagado: true }));
-    a.append(acc);
-    return a;
+    a.append(ul); if (p.nota) a.append(el('p', 'com-nota', p.nota)); a.append(alertaDe(p), pie, botonesDe(p, true)); return a;
   }
+  /** La comanda por dentro: el tique como sale en papel y lo que se hace de vez en cuando. «porque» explica por qué no se ha podido imprimir. */
+  function abreComanda(p, porque) {
+    const d = $('#dlgComanda'), z = $('#cmBotones'), di = (t) => { $('#cmAviso').textContent = t || ''; };
+    $('#cmT').textContent = `${mesaTxt(p.mesa)} · #${p.codigo || '—'}`; di(porque); T.dibuja(ticketDe(p), $('#cmPapel'));
+    const cierra = async (f) => { await f(); d.close(); pintaComandas(); }, cerrar = () => { const b = el('button', 'btn btn-2', 'Cerrar'); b.type = 'button'; b.addEventListener('click', () => d.close()); return b; };
+    const im = el('button', 'btn', porque ? 'Probar otra vez' : 'Imprimir el ticket'); im.type = 'button'; im.addEventListener('click', async () => { im.disabled = true; im.textContent = T.elegida(aparato.via, aparato) ? 'Saliendo…' : 'Buscando la impresora…'; const antes = p.impreso; p.impreso = false; await imprimePedido(p); if (p.impreso) { if (d.open) d.close(); } else { p.impreso = antes; im.disabled = false; im.textContent = 'Probar otra vez'; } });
+    const v = [im]; if (debe(p)) v.push(boton('Ya ha pagado', 'btn-2', () => cierra(() => cobra(p))));
+    if (!porHacer(p)) v.push(boton('Volver a ponerlo en comandas', 'btn-2', () => cierra(() => cambia(p, 'nuevo'))));
+    else {
+      const an = el('button', 'btn btn-peligro', 'Anular el pedido'); an.type = 'button'; v.push(an);
+      an.addEventListener('click', () => { // no se puede deshacer: pregunta antes
+        di(`¿Anular este pedido? Avisa a la mesa: el cliente no lo ve en su móvil.${p.pago === 'movil' && p.pagado && !p.pagoDemo ? ` Ya está pagado: hay que devolver ${MC.euros(p.total)} desde el banco.` : ''}`);
+        const no = el('button', 'btn btn-2', 'No, dejarlo'); no.type = 'button'; no.addEventListener('click', () => abreComanda(p));
+        z.replaceChildren(boton('Sí, anular', 'btn-mal', () => cierra(async () => { await cambia(p, 'cancelado'); pintaDevolver(); })), no);
+      });
+    }
+    z.replaceChildren(...v, cerrar()); if (!d.open) d.showModal(); d.scrollTop = 0;
+  }
+  for (const d of $$('dialog')) d.addEventListener('click', (e) => { if (e.target === d && d.id === 'dlgComanda') d.close(); }); // tocar fuera la cierra
   // ================================================================ pagos con el móvil: lo que hay que devolver y si se está ofreciendo
   /** El banco cobró y el pedido no se va a servir (anulado, pagado dos veces…). Se queda a la vista hasta que alguien lo devuelva desde el banco. */
   async function pintaDevolver() {
     if (!fuente || !fuente.devoluciones) return; let v; try { v = await fuente.devoluciones(); } catch (_) { return; } if (!Array.isArray(v)) return; // sin red o contesta otra cosa: se queda lo que había
     $('#devolver').replaceChildren(...v.map((d) => {
-      const x = el('p', 'demo-aviso aviso-clave'), b = el('button', 'btn btn-peq btn-2', 'Ya lo he devuelto'); b.type = 'button';
+      const x = el('p', 'tira'), b = el('button', 'btn btn-peq btn-2', 'Ya lo he devuelto'); b.type = 'button';
       x.append(el('span', '', `${d.prueba ? 'PRUEBA · ' : ''}Hay que devolver ${MC.euros(d.cent / 100)} del pedido #${d.codigo}: ${d.motivo}. Se hace en la web del banco (operación ${d.numero}${d.autorizacion ? `, autorización ${d.autorizacion}` : ''}).`), b);
       b.addEventListener('click', async () => { if (!confirm(`¿Seguro que ya has devuelto ${MC.euros(d.cent / 100)} desde la web del banco? Este botón no devuelve el dinero: solo quita el aviso.`)) return; b.disabled = true; try { await fuente.devuelto(d.numero); } catch (e) { toast(e && e.motivo ? e.message : 'No se ha podido guardar. Revisa la conexión.', true); } b.disabled = false; pintaDevolver(); });
       return x;
@@ -478,25 +523,26 @@
     a.textContent = !p.activa ? 'Todavía no se ofrece a los clientes, aunque lo marques: falta activar la pasarela del banco.' : p.prueba ? 'La pasarela está en pruebas: los pagos no se cobran.' : ''; a.hidden = !a.textContent;
   }
   // pedido de prueba (solo demostración): datos inventados
-  $('#b-probar').addEventListener('click', async () => {
+  $$('[data-probar]').forEach((b) => b.addEventListener('click', async () => {
     const g = MC.grupo(guardada, 'tipo-cafe'); const leche = g && (g.items.find((i) => /leche/.test(i.id)) || g.items[0]);
     const lineas = [{ id: 'cafe', cant: 2, sel: leche ? { 'tipo-cafe': [leche.id] } : {}, nota: '' }, { id: 'red-velvet', cant: 1, sel: {}, nota: '' }];
     const mesa = 1 + Math.floor(Math.random() * guardada.mesas);
     const r = MC.validaPedido(guardada, { mesa, pago: guardada.pagos.efectivo ? 'efectivo' : 'movil', nota: 'Pedido de prueba', lineas });
     if (!r.ok) { toast(`No se puede: ${r.errores[0]}`, true); return; }
     try { await fuente.probar(Object.assign({}, r.pedido, { pagoDemo: r.pedido.pago === 'movil' })); toast(`Pedido de prueba enviado (mesa ${mesa})`); } catch (_) { toast('No se ha podido enviar. Revisa la conexión.', true); }
-  });
+  }));
 
   // ================================================================ pestañas
   $$('[data-pestana]').forEach((b) => b.addEventListener('click', () => {
-    const t = b.dataset.pestana;
-    $$('[data-pestana]').forEach((x) => { if (x === b) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
-    for (const k of ['comandas', 'nota', 'carta', 'movil', 'mesas', 'ajustes']) $(`#p-${k}`).hidden = k !== t;
-    $('#v-app').classList.toggle('columnas-solas', t === 'comandas' || t === 'nota'); // en esas dos cada columna se mueve sola
+    const t = b.dataset.pestana, en = { mesas: 'ajustes', movil: 'ajustes' }[t] || t; // los QR se abren desde Ajustes
+    $$('.carril [data-pestana]').forEach((x) => { if (x.dataset.pestana === en) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
+    for (const k of ['comandas', 'listos', 'nota', 'carta', 'movil', 'mesas', 'ajustes']) $(`#p-${k}`).hidden = k !== t;
+    $('#toast').hidden = true;
     if (t === 'nota') pintaNota();
     if (t === 'mesas') pintaQRs();
     if (t === 'movil') pintaProbar();
-    window.scrollTo(0, 0);
+    if (t === 'ajustes') pintaAparato();
+    $(`#p-${t}`).scrollTop = 0;
   }));
 
   // ================================================================ carta
@@ -551,7 +597,7 @@
     trayendo = true; let p; try { p = await fuente.cargarParche(); } finally { trayendo = false; } if (!p || !p.ver || p.ver === verActual || publicando || sucio || editando()) return;
     const C = MC.aplicaParche(F0, p); if (!MC.cartaValida(C)) return;
     guardada = C; borrador = copia(C); sincronizado = parcheDe(C); verActual = p.ver; apuntaVersion(p);
-    pintaCarta(); pintaAjustes(); pintaFiltro(); if (!$('#p-mesas').hidden) pintaQRs(); if (!$('#p-nota').hidden) pintaNota();
+    pintaCarta(); pintaAjustes(); if (!$('#p-mesas').hidden) pintaQRs(); if (!$('#p-nota').hidden) pintaNota();
   }
   let publicando = 0, turno = Promise.resolve();
   /** Publica «guardada». Una detrás de otra: dos toques seguidos no se pisan. Si falla, el que llama deshace su cambio. */
@@ -778,7 +824,7 @@
     const ok = await publica('cambios de la carta y los ajustes');
     b.disabled = false; b.textContent = 'Guardar cambios';
     if (!ok) { guardada = antes; return; }
-    marcaSucio(false); pintaCarta(); pintaFiltro(); if (!$('#p-mesas').hidden) pintaQRs();
+    marcaSucio(false); pintaCarta(); if (!$('#p-mesas').hidden) pintaQRs();
   });
   $('#b-descartar').addEventListener('click', () => { borrador = copia(guardada); marcaSucio(false); pintaCarta(); pintaAjustes(); toast('Cambios descartados'); });
 
@@ -812,7 +858,7 @@
   // ================================================================ este aparato: tamaño e impresora (no se comparte con los demás)
   const T = window.MCTicket, APARATO = 'mc-panel-aparato';
   let elegida = ''; // la vía que eligió una persona: si un día no está (el panel se abrió a medias, sin la app), se usa otra, pero no se guarda encima
-  const aparato = (() => { let g = {}; try { g = JSON.parse(localStorage.getItem(APARATO)) || {}; } catch (_) { /* sin guardar o roto: lo normal */ } const vias = T.vias(); if (typeof g.via === 'string') elegida = g.via; return { tam: ['1', '1.2', '1.4'].includes(g.tam) ? g.tam : 'auto', via: vias.includes(g.via) ? g.via : vias[0], ancho: g.ancho === 58 ? 58 : 80, auto: g.auto === true, desde: Number(g.desde) || Date.now(), tildes: g.tildes !== false, ip: /^[\d.]{7,15}$/.test(g.ip) ? g.ip : '' }; })();
+  const aparato = (() => { let g = {}; try { g = JSON.parse(localStorage.getItem(APARATO)) || {}; } catch (_) { /* sin guardar o roto: lo normal */ } const vias = T.vias(); if (typeof g.via === 'string') elegida = g.via; return { tam: ['1', '1.2', '1.4'].includes(g.tam) ? g.tam : 'auto', via: vias.includes(g.via) ? g.via : vias[0], ancho: g.ancho === 58 ? 58 : 80, auto: g.auto === true, desde: Number(g.desde) || Date.now(), tildes: g.tildes !== false, sonido: g.sonido === true, ip: /^[\d.]{7,15}$/.test(g.ip) ? g.ip : '' }; })();
   const guardaAparato = () => { try { localStorage.setItem(APARATO, JSON.stringify({ ...aparato, via: elegida || aparato.via })); } catch (_) { toast('Este navegador no deja guardar los ajustes del aparato.', true); } };
   if (aparato.auto) guardaAparato(); // que «desde» quede escrito: sin él, lo que entra mientras se recarga no se imprimiría
   // Una pantalla táctil grande (los terminales de caja de 15") se usa de pie y a un brazo: con el tamaño normal, la letra queda pequeña.
@@ -835,7 +881,9 @@
   const apuntaTicket = (id) => { const v = salieron(), corte = Date.now() - 12 * 3600e3; v[id] = Date.now(); for (const k of Object.keys(v)) if (!(v[k] > corte)) delete v[k]; try { localStorage.setItem(SALIERON, JSON.stringify(v)); } catch (_) { /* sin sitio: como mucho se repite uno */ } };
   async function imprimePedido(p) { // a mano, desde la comanda
     if (saliendo.has(p.id)) { toast('Ese ticket ya está saliendo'); return; }
-    if (!T.elegida(aparato.via, aparato)) { const enCola = pendientes.has(p.id); await conectaImpresora(); if (enCola || !T.conectada(aparato.via)) return; } // primer ticket: se conecta aquí mismo (y al conectar ya sale la cola)
+    if (!T.elegida(aparato.via, aparato)) { // primer ticket: se conecta aquí mismo (y al conectar ya sale la cola). Si no hay impresora, se enseña el tique y el motivo
+      const enCola = pendientes.has(p.id), no = await conectaImpresora(true); if (no) { abreComanda(p, no); return; } if (enCola || !T.conectada(aparato.via)) return;
+    }
     const enCola = pendientes.delete(p.id); saliendo.add(p.id); // sale una vez: o por la cola o por aquí
     try { avisaPapel(await T.imprimir(ticketDe(p), aparato, { clave: p.id, repite: true })); p.impreso = true; apuntaTicket(p.id); pintaLuego(); anuncia(`Ticket de la ${mesaTxt(p.mesa).toLowerCase()} enviado a la impresora`); } catch (e) {
       toast(`No se ha impreso el pedido #${p.codigo}. ${motivoImpresora(e)}`, true); pintaAparato();
@@ -858,7 +906,7 @@
         if (e && e.enviado) dudoso = true; else { porque = motivoImpresora(e); saliendo.delete(p.id); break; } // sin salir nada: se queda en la cola, y los de detrás también
       }
       saliendo.delete(p.id); pendientes.delete(p.id); apuntaTicket(p.id);
-      if (dudoso) { const t = `Mira el ticket del pedido #${p.codigo} (${mesaTxt(p.mesa).toLowerCase()}): puede haber salido a medias. Si falta, pulsa «Ticket» en su comanda.`; toast(t, true); anuncia(t); if (window.MCApp) window.MCApp.avisa('Mira la impresora', t); }
+      if (dudoso) { const t = `Mira el ticket del pedido #${p.codigo} (${mesaTxt(p.mesa).toLowerCase()}): puede haber salido a medias. Si falta, pulsa «Ticket» en su comanda.`; toast(t, true); anuncia(t); if (window.MCApp) window.MCApp.avisa('Mira la impresora', t, aparato.sonido); }
     }
     imprimiendo = false; pintaPendientes(); pintaLuego(); pintaAparato();
     if (pendientes.size) reintento = setTimeout(vacia, 10000);
@@ -867,17 +915,17 @@
   function pintaPendientes() {
     const k = pendientes.size, a = $('#ticketAviso'); a.hidden = !k || !porque; if (!k) { dichos = 0; porque = ''; return; } if (!porque) return;
     a.firstElementChild.textContent = `${k === 1 ? '1 ticket sin imprimir' : `${k} tickets sin imprimir`}. ${porque} Se vuelve a intentar solo.`;
-    if (k > dichos && window.MCApp) window.MCApp.avisa(k === 1 ? '1 ticket sin imprimir' : `${k} tickets sin imprimir`, porque); dichos = k;
+    if (k > dichos && window.MCApp) window.MCApp.avisa(k === 1 ? '1 ticket sin imprimir' : `${k} tickets sin imprimir`, porque, aparato.sonido); dichos = k;
   }
   $('#ticketYa').addEventListener('click', vacia);
   const motivoImpresora = (e) => (/^(Conecta|La impresora|Ese aparato|La app|No se ha encontrado)/.test(e && e.message) ? e.message : 'Mira que la impresora esté encendida, cerca y con papel.');
   function pintaAparato() {
     const s = $('#apVia'); if (!s.options.length) for (const v of T.vias()) { const o = el('option', '', VIAS[v][0]); o.value = v; s.append(o); }
-    s.value = aparato.via; $('#apTam').value = aparato.tam; $('#apAncho').value = aparato.ancho; $('#apAuto').checked = aparato.auto; $('#apSinTildes').checked = !aparato.tildes;
+    s.value = aparato.via; $('#apTam').value = aparato.tam; $('#apAncho').value = aparato.ancho; $('#apAuto').checked = aparato.auto; $('#apSinTildes').checked = !aparato.tildes; $('#apSonido').checked = aparato.sonido;
     $('#apAyuda').textContent = VIAS[aparato.via][1]; const d = directa(), si = T.conectada(aparato.via);
     $('#apAutoL').hidden = $('#apConecta').hidden = !d; $('#apTildesL').hidden = aparato.via === 'sistema'; $('#apConecta').textContent = aparato.via === 'red' ? 'Buscar la impresora' : si ? 'Cambiar de impresora' : 'Conectar la impresora';
     $('#apIpL').hidden = aparato.via !== 'red'; if (document.activeElement !== $('#apIp')) $('#apIp').value = aparato.ip; if (aparato.via !== 'red') $('#apHalladas').replaceChildren();
-    if (si) sinHallar = ''; $('#apEstado').textContent = d ? (si ? 'Impresora conectada.' : sinHallar || 'Impresora sin conectar.') : ''; $('#b-impresora').hidden = !(d && aparato.auto && !si);
+    if (si) sinHallar = ''; $('#apEstado').textContent = d ? (si ? 'Impresora conectada.' : sinHallar || 'Impresora sin conectar.') : ''; $('#apEstado').hidden = !d; $('#b-impresora').hidden = $('#impresoraAviso').hidden = !(d && aparato.auto && !si) || !$('#ticketAviso').hidden; $('#apEstado').dataset.ok = si ? 'si' : 'no'; if (sinHallar) $('#apMas').open = true;
     const v = navigator.userAgent.match(/(Android [\d.]+|Windows NT [\d.]+|Mac OS X [\d_]+|iPhone OS [\d_]+)/), n = navigator.userAgent.match(/(Edg|Chrome|Firefox|Version)\/(\d+)/);
     $('#apDatos').textContent = `Pantalla de ${innerWidth} × ${innerHeight} (densidad ${devicePixelRatio}), ${matchMedia('(pointer: coarse)').matches ? 'táctil' : 'con ratón'}. ${v ? v[1].replace(/_/g, '.') : 'Sistema desconocido'}, ${n ? `${n[1]} ${n[2]}` : 'navegador desconocido'}${/; wv\)/.test(navigator.userAgent) ? ' dentro de otra app' : ''}. Puede imprimir por: ${T.vias().join(', ')}.`;
   }
@@ -901,7 +949,12 @@
   }
   async function ponIp(ip) { aparato.ip = ip; guardaAparato(); $('#apIp').value = ip; try { await T.conectar('red', aparato); toast('Impresora conectada'); vacia(); } catch (e) { sinHallar = await pista(ip); toast(sinHallar || motivoImpresora(e), true); } pintaAparato(); }
   $('#apIp').addEventListener('change', (e) => { const v = e.target.value.trim().replace(/,/g, '.'); if (!v) { aparato.ip = ''; guardaAparato(); pintaAparato(); } else if (/^(10|172|192)(\.\d{1,3}){3}$/.test(v)) ponIp(v); else toast('Esa dirección no es de la red del local. Suele empezar por 192.168.', true); });
-  async function conectaImpresora() { try { if (aparato.via === 'red' && !(await buscaImpresora())) { pintaAparato(); return; } await T.conectar(aparato.via, aparato); toast('Impresora conectada'); if (pendientes.size) vacia(); } catch (e) { if (!e || !['NotFoundError', 'AbortError'].includes(e.name)) toast(`No se ha podido conectar. ${motivoImpresora(e)}`, true); } pintaAparato(); }
+  /** Conecta la impresora. Con «callado» devuelve el motivo si no se puede, en vez de avisar. */
+  async function conectaImpresora(callado) {
+    let no = ''; try { if (aparato.via === 'red' && !(await buscaImpresora())) { pintaAparato(); return ''; } await T.conectar(aparato.via, aparato); toast('Impresora conectada'); if (pendientes.size) vacia(); }
+    catch (e) { if (!e || !['NotFoundError', 'AbortError'].includes(e.name)) { no = motivoImpresora(e); if (callado !== true) toast(`No se ha podido conectar. ${no}`, true); } }
+    pintaAparato(); return no;
+  }
   $('#apTam').addEventListener('change', (e) => { aparato.tam = e.target.value; guardaAparato(); ponTam(); });
   $('#apVia').addEventListener('change', (e) => {
     aparato.via = elegida = e.target.value; guardaAparato(); pintaAparato(); if (!pendientes.size) return;
@@ -912,6 +965,10 @@
   $('#apAuto').addEventListener('change', (e) => { aparato.auto = e.target.checked; aparato.desde = Date.now(); if (!aparato.auto) { pendientes.clear(); pintaPendientes(); } guardaAparato(); pintaAparato(); }); // «desde»: los de antes de activarlo no se imprimen solos
   $('#apSinTildes').addEventListener('change', (e) => { aparato.tildes = !e.target.checked; guardaAparato(); });
   $('#apConecta').addEventListener('click', conectaImpresora); $('#b-impresora').addEventListener('click', conectaImpresora);
+  $('#apSonido').addEventListener('change', (e) => { aparato.sonido = e.target.checked; guardaAparato(); despiertaAudio(); suena('pedido'); });
+  // Cómo se coloca la pantalla lo guarda la app (desde la 1.4): en un navegador lo decide el aparato
+  if (window.MCApp) window.MCApp.pide('datos').then((v) => { if (v && v.giro) { $('#apGiro').value = v.giro; $('#apGiroL').hidden = false; } }).catch(() => {});
+  $('#apGiro').addEventListener('change', (e) => { window.MCApp.pide('giro', { modo: e.target.value }).catch(() => {}); });
   $('#apPrueba').addEventListener('click', async () => { try { const r = await T.imprimir(T.prueba(), aparato); if (directa()) toast(r && r.impreso === false ? 'Prueba enviada, pero la impresora no confirma. Mira si ha salido el papel.' : 'Prueba enviada a la impresora'); } catch (e) { toast(`No se ha impreso. ${motivoImpresora(e)}`, true); } pintaAparato(); });
   $('#apPantalla').hidden = !document.documentElement.requestFullscreen;
   $('#apPantalla').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => toast('Este aparato no deja poner la pantalla completa.', true)); });
@@ -921,7 +978,7 @@
   const USUALES = 'mc-panel-usuales';
   // De salida, lo típico de una cafetería; en cuanto se usa, manda lo que más se apunta en este aparato.
   const DE_SALIDA = [['cafe', { 'tipo-cafe': ['con-leche'] }], ['cafe', { 'tipo-cafe': ['solo'] }], ['cafe', { 'tipo-cafe': ['cortado'] }], ['te'], ['colacao'], ['agua'], ['coca-fanta'], ['copa-mahou'], ['tostada-tomate'], ['croissant-dulce'], ['tarta-dia']];
-  let apunte = { mesa: '', lineas: [], id: null, codigo: null }, secNota = 'usuales', enviando = false;
+  let apunte = { mesa: '', lineas: [], id: null, codigo: null }, secNota = 'usuales', enviando = false, alaVista = false;
   const usos = () => { try { const v = JSON.parse(localStorage.getItem(USUALES)); return Array.isArray(v) ? v.filter((x) => x && typeof x.id === 'string' && Number(x.n) > 0).slice(0, 40) : []; } catch (_) { return []; } };
   const mismo = (a, b) => a.id === b.id && igual(a.sel || {}, b.sel || {});
   function apuntaUso(ls) { const v = usos(); for (const l of ls) { const x = v.find((y) => mismo(y, l)); if (x) x.n += l.cant; else v.push({ id: l.id, sel: l.sel, n: l.cant }); } v.sort((a, b) => b.n - a.n); try { localStorage.setItem(USUALES, JSON.stringify(v.slice(0, 40))); } catch (_) { /* sin sitio: se quedan los de salida */ } }
@@ -966,7 +1023,7 @@
     });
     total = MC.redondea(total); $('#notaVacia').hidden = !!n; $('#notaBorra').disabled = !n || enviando; $('#notaEnvia').disabled = !n || enviando;
     $('#notaEnvia').textContent = enviando ? 'Enviando…' : n ? `Enviar a la barra · ${MC.euros(total)}` : 'Enviar a la barra';
-    const ir = $('#notaIr'); ir.hidden = !n; ir.textContent = `Ver el pedido · ${n} · ${MC.euros(total)}`; pintaPlatos();
+    const ir = $('#notaIr'); ir.hidden = !n || alaVista; ir.textContent = `Ver el pedido · ${n} · ${MC.euros(total)}`; pintaPlatos();
   }
   // opciones de un producto (tipo de café, pan, extras…)
   let enOpciones = null;
@@ -986,6 +1043,8 @@
   }
   const pintaOpcion = () => { $('#opOk').textContent = `Añadir · ${MC.euros(MC.precioUnidad(guardada, enOpciones, elegido()))}`; };
   $('#opOk').addEventListener('click', (e) => { const sel = elegido(), r = vale(enOpciones.id, sel); if (!r.ok) { e.preventDefault(); $('#opAviso').textContent = r.error; return; } suma(enOpciones.id, r.linea.sel, $('#opNota').value.trim()); });
+  // «Ver el pedido» flota sobre la carta en el móvil: con el pedido ya a la vista sobra, y taparía «Enviar a la barra»
+  new IntersectionObserver((v) => { alaVista = v[v.length - 1].isIntersecting; $('#notaIr').hidden = alaVista || !apunte.lineas.length; }, { root: $('#p-nota'), rootMargin: '0px 0px -90px 0px' }).observe($('#notaPedido'));
   $('#notaBusca').addEventListener('input', pintaPlatos);
   $('#notaTxt').addEventListener('input', () => { apunte.id = null; });
   $('#notaBorra').addEventListener('click', () => { if (confirm('¿Vaciar este pedido?')) { apunte.lineas = []; $('#notaTxt').value = ''; cambiaApunte(); } });
@@ -997,7 +1056,7 @@
     enviando = true; pintaNota();
     try {
       await fuente.tomar(Object.assign({}, r.pedido, { id: apunte.id, codigo: apunte.codigo, pagoDemo: false }));
-      apuntaUso(r.pedido.lineas); toast(`Pedido de la ${mesaTxt(apunte.mesa).toLowerCase()} enviado`); apunte = { mesa: '', lineas: [], id: null, codigo: null }; $('#notaTxt').value = ''; window.scrollTo(0, 0);
+      apuntaUso(r.pedido.lineas); toast(`Pedido de la ${mesaTxt(apunte.mesa).toLowerCase()} enviado`); apunte = { mesa: '', lineas: [], id: null, codigo: null }; $('#notaTxt').value = ''; $('#p-nota').scrollTop = 0;
     } catch (e) { di(e && e.motivo ? e.message : 'No se ha podido enviar. Revisa la conexión y vuelve a pulsar: no se duplica.'); } finally { enviando = false; pintaNota(); }
   });
 
@@ -1024,15 +1083,6 @@
   $('#probarMesa').addEventListener('change', pintaProbar);
   // ================================================================ arranque (al final: todo lo de arriba ya existe)
   if (modo === 'sinconfig' || !MC || !F0) { ver('config'); return; }
-  if (modo !== 'supabase') {
-    $('#enlaceWeb').href = `${WEB}?mesa=4`;
-    if (cfg.modo === 'red') { // demo con el móvil: los pedidos llegan del móvil por la wifi, no de este navegador
-      const n = $$('#v-demo .nota');
-      if (n[0]) n[0].innerHTML = '<b>Demo con el móvil de ImpactWere.</b> Los pedidos llegan desde el móvil por la wifi de casa y se borran al cerrar la demo. Usa datos inventados. <a href="privacidad.html">Privacidad y qué se guarda</a>';
-      if (n[1]) n[1].textContent = 'Para probarlo: entra, abre «Probar con el móvil», escanea el QR de una mesa con el móvil (misma wifi), pide y míralo llegar en «Comandas».';
-    }
-    $('#b-demo').addEventListener('click', () => { activaSonido(); sessionStorage.setItem('mc-panel-demo', '1'); dentro(fuenteEnlace()); });
-    if (sessionStorage.getItem('mc-panel-demo') === '1') dentro(fuenteEnlace()); else ver('demo');
-  } else entrarSupabase();
+  if (modo === 'supabase') entrarSupabase(); else dentro(fuenteEnlace()); // la demostración no tiene puerta: se abre en las comandas
   window.MCPanel = { pedidos, parcheDe, guardada: () => guardada };
 })();

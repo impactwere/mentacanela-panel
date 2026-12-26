@@ -19,12 +19,12 @@ async function prueba(nombre, haz) { // haz(MC-ficha) → { parche, eventos }
   const F = await cl.evaluate(() => JSON.parse(JSON.stringify(FICHA))); const { parche, eventos } = haz(F);
   await cl.evaluate((c, p, e) => { if (p !== undefined) localStorage.setItem(`mc-carta-${c}`, JSON.stringify(p)); }, canal, parche);
   await cl.reload({ waitUntil: 'load' }); await espera(300);
-  const pn = await abre(`${BASE}/WEB_mentacanela-panel/`); await pn.evaluate(() => document.querySelector('#b-demo').click()); await espera(300);
+  const pn = await abre(`${BASE}/WEB_mentacanela-panel/`); await espera(300);
   if (eventos) { await cl.evaluate((c, v) => { const b = new BroadcastChannel(`mc-${c}`); v.forEach((e) => b.postMessage(e)); }, canal, eventos); await espera(400); }
   // abre lo que se pueda abrir y pasa el ratón por encima
   for (const p of [cl, pn]) await p.evaluate(() => document.querySelectorAll('*').forEach((e) => e.dispatchEvent(new MouseEvent('mouseover', { bubbles: false }))));
   await cl.evaluate(() => { const b = document.querySelector('[data-anade]'); if (b) b.click(); }); await espera(150);
-  for (const t of ['carta', 'ajustes', 'comandas']) await pn.evaluate((x) => { const b = document.querySelector(`[data-pestana="${x}"]`); if (b) b.click(); }, t); await espera(150);
+  for (const t of ['listos', 'nota', 'carta', 'ajustes', 'comandas']) await pn.evaluate((x) => { const b = document.querySelector(`[data-pestana="${x}"]`); if (b) b.click(); }, t); await espera(150);
   const x = await Promise.all([cl, pn].map((p) => p.evaluate(() => ({ x: window.__x || 0, malos: [...document.querySelectorAll('*')].filter((e) => [...e.attributes].some((a) => /^on/i.test(a.name) || (/^(href|src)$/.test(a.name) && /^\s*javascript:/i.test(a.value)))).length }))));
   const viva = [await cl.$$eval('#cartaBloques [data-anade]', (v) => v.length), await pn.$$eval('.fila-ed', (v) => v.length)];
   ok(!x[0].x && !x[1].x && !x[0].malos && !x[1].malos && !fuera.length, `${nombre}: no se ejecuta nada ni se pide nada fuera`, JSON.stringify([x, fuera]));

@@ -124,9 +124,11 @@
   }
   /** La ventana de imprimir: el ticket se pinta como texto en #ticket y el papel se ajusta a su largo. */
   let quita = () => {};
+  /** El ticket en pantalla, línea a línea y siempre como texto. */
+  function dibuja(ls, z) { const d = raiz.document; z.replaceChildren(...ls.map((l) => { const e = d.createElement('p'); e.className = `t-${l.t}${l.g ? ' t-g' : ''}${l.n ? ' t-n' : ''}${l.s ? ' t-s' : ''}`; const a = d.createElement('span'); a.textContent = l.a; e.append(a); if (l.t === 'par') { const b = d.createElement('span'); b.textContent = l.b; e.append(b); } return e; })); }
   function sistema(ls, ancho) {
     quita();
-    const d = raiz.document, z = d.querySelector('#ticket'); z.replaceChildren(...ls.map((l) => { const e = d.createElement('p'); e.className = `t-${l.t}${l.g ? ' t-g' : ''}${l.n ? ' t-n' : ''}${l.s ? ' t-s' : ''}`; const a = d.createElement('span'); a.textContent = l.a; e.append(a); if (l.t === 'par') { const b = d.createElement('span'); b.textContent = l.b; e.append(b); } return e; }));
+    const d = raiz.document, z = d.querySelector('#ticket'); dibuja(ls, z);
     z.dataset.ancho = ancho; d.body.classList.add('con-ticket');
     const alto = Math.ceil(z.getBoundingClientRect().height / (parseFloat(raiz.getComputedStyle(d.body).zoom) || 1) * 25.4 / 96) + 12;
     const hoja = [...d.styleSheets].find((s) => /panel\.css/.test(s.href || '')); const n = hoja ? hoja.insertRule(`@page ticket { size: ${ancho}mm ${Math.max(60, alto)}mm; margin: 2mm; }`, hoja.cssRules.length) : -1;
@@ -141,5 +143,5 @@
     if (via === 'rawbt') { raiz.location.href = rawbt(b); return Promise.resolve(); }
     const r = cola.then(() => manda(via, b, { ip, clave, repite })); cola = r.catch(() => {}); return r;
   }
-  raiz.MCTicket = { lineas, prueba, bytesDe, escpos, rawbt, vias, busca, conectar, recuerda, elegida, conectada, imprimir, alCambiar: (f) => { avisa = f; } };
+  raiz.MCTicket = { lineas, prueba, bytesDe, escpos, rawbt, vias, busca, conectar, recuerda, elegida, conectada, imprimir, dibuja, alCambiar: (f) => { avisa = f; } };
 })(typeof window !== 'undefined' ? window : globalThis);

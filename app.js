@@ -14,6 +14,6 @@
     const id = ++n; let reloj; const tarde = new Promise((_, no) => { reloj = setTimeout(() => { esperan.delete(id); no(Object.assign(new Error('La app no contesta. Ciérrala y vuelve a abrirla.'), { enviado: !!puerto })); }, ms); });
     try { await Promise.race([hay, tarde]); return await Promise.race([new Promise((ok) => { esperan.set(id, ok); puerto.postMessage(JSON.stringify(Object.assign({}, datos, { t, id }))); }), tarde]); } finally { clearTimeout(reloj); }
   }
-  w.MCApp = { pide, avisa: (titulo, texto) => pide('aviso', { titulo, texto }).catch(() => {}) };
+  w.MCApp = { pide, avisa: (titulo, texto, sonido = true) => pide('aviso', { titulo, texto, sonido }).catch(() => {}) };
   w.print = () => { pide('pagina').catch(() => {}); }; // dentro de una app, la ventana de imprimir la abre la app
 })(window);

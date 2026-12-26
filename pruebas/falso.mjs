@@ -81,7 +81,7 @@ export async function abre(E, url, { ancho = 390, rapido = 1 } = {}) {
     const real = Date.now.bind(Date); Date.now = () => real() + Number(sessionStorage.getItem('salto') || 0); if (n > 1) { const si = window.setInterval.bind(window); window.setInterval = (f, ms, ...a) => si(f, ms >= 5000 ? ms / n : ms, ...a); } }, rapido);
   await p.goto(url, { waitUntil: 'load' }); await espera(400); return p;
 }
-export const vista = (p) => p.evaluate(() => ['config', 'demo', 'entrar', 'alta', 'codigo', 'clave', 'nopermiso', 'app'].filter((v) => !document.querySelector(`#v-${v}`).hidden).join());
+export const vista = (p) => p.evaluate(() => ['config', 'entrar', 'alta', 'codigo', 'clave', 'nopermiso', 'app'].filter((v) => !document.querySelector(`#v-${v}`).hidden).join());
 export const hasta = async (f, ms = 6000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f().catch(() => false)) return true; await espera(80); } return false; };
 export async function panel(E) {
   const p = await abre(E, `${BASE}/WEB_mentacanela-panel/`, { ancho: 1280, rapido: 15 });

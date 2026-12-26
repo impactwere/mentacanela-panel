@@ -26,9 +26,9 @@ async function avalancha() {
   const E = await servidor(); for (let k = 0; k < 1000; k++) E.mete({ estado: k < 45 ? 'nuevo' : k < 90 ? 'preparando' : 'servido', creado: new Date(Date.now() - (k % 600) * 60e3).toISOString() });
   const p = await panel(E); const s = await p.createCDPSession(); await s.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const t0 = Date.now(); await p.reload({ waitUntil: 'load', timeout: 30000 }); await hasta(async () => await p.evaluate(() => window.MCPanel.pedidos.size) === 1000, 30000); const abreMs = Date.now() - t0;
-  const pulsa = await p.evaluate(async () => { const a = performance.now(); document.querySelector('#filtroMesa').value = '4'; document.querySelector('#filtroMesa').dispatchEvent(new Event('change')); await new Promise((r) => requestAnimationFrame(() => setTimeout(r))); return performance.now() - a; });
+  await hasta(async () => p.$('.mas-servidos'), 15000); const pulsa = await p.evaluate(async () => { const a = performance.now(); document.querySelector('[data-pestana=listos]').click(); document.querySelector('.mas-servidos').click(); document.querySelector('[data-pestana=comandas]').click(); await new Promise((r) => requestAnimationFrame(() => setTimeout(r))); return performance.now() - a; });
   for (let k = 0; k < 60; k++) E.mete(); const llegan = await hasta(async () => await p.evaluate(() => window.MCPanel.pedidos.size) === 1060, 15000);
-  ok(abreMs < 12000 && pulsa < 3000 && llegan && !p.errores.length, `panel con 1.000 pedidos (90 abiertos) en una tablet lenta: abre en ${(abreMs / 1000).toFixed(1)} s, filtra en ${(pulsa / 1000).toFixed(1)} s y siguen entrando`, p.errores[0]);
+  ok(abreMs < 12000 && pulsa < 3000 && llegan && !p.errores.length, `panel con 1.000 pedidos (90 abiertos) en una tablet lenta: abre en ${(abreMs / 1000).toFixed(1)} s, enseña los 910 listos en ${(pulsa / 1000).toFixed(1)} s y siguen entrando`, p.errores[0]);
 }
 async function turno() { // un turno de horas: entran y salen pedidos sin parar; la memoria no puede crecer sin fin
   const E = await servidor(); const p = await panel(E); const s = await p.createCDPSession(); await s.send('HeapProfiler.enable'); const mb = async () => { await s.send('HeapProfiler.collectGarbage'); return (await s.send('Runtime.getHeapUsage')).usedSize / 1e6; };

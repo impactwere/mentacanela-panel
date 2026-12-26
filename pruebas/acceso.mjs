@@ -35,7 +35,7 @@ const falso = `(() => {
   }) };
 })();`;
 const nav = await requiere('puppeteer-core').launch({ executablePath: process.env.CHROME, headless: true, args: ['--no-sandbox', '--lang=es-ES'] });
-const visible = (p) => p.evaluate(() => ['config', 'demo', 'entrar', 'alta', 'codigo', 'clave', 'nopermiso', 'app'].filter((v) => !document.querySelector(`#v-${v}`).hidden).join());
+const visible = (p) => p.evaluate(() => ['config', 'entrar', 'alta', 'codigo', 'clave', 'nopermiso', 'app'].filter((v) => !document.querySelector(`#v-${v}`).hidden).join());
 async function abre({ captcha = '' } = {}) {
   const c = await nav.createBrowserContext(); const p = await c.newPage(); p.errores = [];
   await p.setRequestInterception(true);

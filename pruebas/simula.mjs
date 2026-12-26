@@ -186,7 +186,7 @@ try {
   const conBoton = async (p, t) => p.evaluate((x) => { const v = [...document.querySelectorAll('.comanda .com-acciones button')].filter((b) => b.textContent === x && !b.disabled); if (v[0]) v[0].click(); return v.length; }, t);
   // ---------- clientes y barra a la vez
   let sigue = true;
-  const camarero = (async () => { while (sigue) { await conBoton(uno([barra, barra, jefa]), uno(['Empezar a preparar', 'Servido', 'Cobrado en efectivo', 'Ya ha pagado', 'Volver a nuevos', 'Volver a preparando'])); await espera(400); if (quiza(8)) { averia.panel = true; await espera(1800); averia.panel = false; } } })();
+  const camarero = (async () => { while (sigue) { await conBoton(uno([barra, barra, jefa]), uno(['Listo', 'Listo', 'Cobrar'])); await espera(400); if (quiza(8)) { averia.panel = true; await espera(1800); averia.panel = false; } } })();
   const hechos = [];
   for (let i = 0; i < CLIENTES; i += 3) hechos.push(...(await Promise.all([0, 1, 2].filter((k) => i + k < CLIENTES).map((k) => cliente(i + k + 1)))).flat());
   sigue = false; await camarero; await espera(3500);
@@ -204,9 +204,9 @@ try {
   { const q = (await raiz("select id::text as id from public.pedidos where pago = 'efectivo' and estado <> 'cancelado' limit 1"))[0];
     if (q) { await raiz("update public.pedidos set estado = 'nuevo', pagado = false where id = $1::uuid", [q.id]); await espera(3500);
       const pulsa = (p, t) => p.evaluate((i, x) => { const b = [...document.querySelectorAll(`.comanda[data-id="${i}"] .com-acciones button`)].find((y) => y.textContent === x); if (b) b.click(); return !!b; }, q.id, t);
-      const uno1 = await pulsa(barra, 'Ya ha pagado'); await espera(60); const dos = await pulsa(jefa, 'Empezar a preparar'); await espera(3500);
+      const uno1 = await barra.evaluate((i) => { const m = document.querySelector(`.comanda[data-id="${i}"] .com-mas`); if (!m) return false; m.click(); const b = [...document.querySelectorAll('#cmBotones button')].find((x) => x.textContent === 'Ya ha pagado'); if (b) b.click(); return !!b; }, q.id); await espera(60); const dos = await pulsa(jefa, 'Listo'); await espera(3500);
       const v = await Promise.all([barra, jefa].map((p) => p.evaluate((i) => { const x = window.MCPanel.pedidos.get(i); return [x.estado, !!x.pagado]; }, q.id)));
-      ok(uno1 && dos && JSON.stringify(v) === '[["preparando",true],["preparando",true]]', 'lo que cobra una persona lo ve cobrado la otra', JSON.stringify([uno1, dos, v])); } }
+      ok(uno1 && dos && JSON.stringify(v) === '[["servido",true],["servido",true]]', 'lo que cobra una persona lo ve cobrado la otra', JSON.stringify([uno1, dos, v])); } }
   // ---------- la carta: las dos a la vez
   for (const p of [barra, jefa]) await toca(p, '[data-pestana="carta"]'); await espera(200);
   const ids = MC.platos(await carta()).filter((x) => !x.agotado && !x.oculto).map((x) => x.id); const coge = () => ids.splice(azar(ids.length), 1)[0];

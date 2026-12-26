@@ -2,9 +2,13 @@
 
 Pantalla para la barra (tablet, ordenador o el propio TPV) y para el móvil del encargado:
 
-- **Comandas** en vivo por mesa: Nuevos → Preparando → Servidos, con sonido, aviso en el título de la pestaña, notas del
-  cliente, forma de pago y «Cobrado en efectivo». Revisa cada pedido con la carta vigente cuando se hizo y avisa si el total
-  no cuadra (y cuánto hay que cobrar).
+- **Se abre en las comandas**, sin pantalla de entrada en la demostración. En horizontal, el menú va a un lado y las comandas ocupan
+  todo el alto; de pie, el menú va abajo. No hay cabecera: lo que falla (sin conexión, impresora) sale arriba solo cuando pasa.
+- **Comandas** en vivo por mesa, colgadas por orden de llegada, con los minutos que llevan (amarillo desde 5, rojo desde 10). Dos botones:
+  **Ticket** y **Listo**. «Listo» la pasa a la lista de Listos y se puede deshacer. Con «⋯» se ve el tique entero y se cobra antes o se anula.
+  Revisa cada pedido con la carta vigente cuando se hizo y avisa si el total no cuadra (y cuánto hay que cobrar).
+- **Listos**: lo que falta por cobrar y lo cobrado, con sus sumas. «Preparando» ya no existe como paso; si la base trae alguno, sale en Comandas.
+- **Sonido**: apagado de salida. Se enciende en Ajustes → Esta pantalla, y se recuerda en ese aparato.
 - **Carta**: agotado y quitar/poner al momento; precios, nombres y productos nuevos con «Guardar cambios». Llega en vivo a la web.
   «Editar» en cada producto abre su ficha (foto, nombre, precio, descripción, los 14 alérgenos con iconos, agotado y visible) y
   la publica al guardar. Los iconos y las fotos (`img/iconos`, `img/fotos`) los copia `construir.py --panel` desde la web.
@@ -12,10 +16,10 @@ Pantalla para la barra (tablet, ordenador o el propio TPV) y para el móvil del 
 - **Tickets**: solos con cada pedido o con el botón «Ticket», por cable de red o USB (con la app de Android), Bluetooth, RawBT, impresora emparejada o la ventana de imprimir (`ticket.js`). No son facturas.
 - **Sin navegador**: la app de Android (`APP_mentacanela-app`) abre este mismo panel en el terminal de la barra y le da la impresora (`app.js`).
 - **Pago con el móvil** en la versión real: Redsys (`supabase/functions/pago/`). El pedido llega a la barra cuando el banco confirma. Ver `PANEL.md`.
-- **Este aparato** (en Ajustes): tamaño de la letra, impresora y datos de la pantalla. Se puede instalar como aplicación (`manifest.webmanifest`).
-- **Mesas y QR**: un QR por mesa (y uno de barra) listo para imprimir en A4.
+- **Esta pantalla e Impresora** (en Ajustes): sonido, tamaño de la letra, posición de la pantalla (en la app), impresora y datos del aparato. Se puede instalar como aplicación (`manifest.webmanifest`).
+- **Mesas y QR** y **Probar con el móvil**: se abren desde Ajustes, solo en un ordenador (en la app no salen). Un QR por mesa y uno de barra, en A4.
 - **Ajustes**: horario (dos tramos por día), número de mesas, hora de los desayunos y formas de pago.
-- Mantiene la pantalla encendida (si el navegador lo permite) y resumen del día (pedidos, por cobrar, cobrado).
+- Mantiene la pantalla encendida (si el navegador lo permite).
 
 Web pública: https://impactwere.com/mentacanela/ · Panel: https://impactwere.com/mentacanela-panel/
 

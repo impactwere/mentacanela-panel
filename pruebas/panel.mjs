@@ -50,10 +50,11 @@ const pideCliente = async (cli, id, pago = 'efectivo', nota = '') => {
 try {
   const { p: pan, errores: ePan } = await abre(PANEL);
   console.log('Panel (1366 px):');
-  ok(!(await pan.$eval('#v-demo', (e) => e.hidden)), 'enseña la entrada de la demostración');
-  await pan.bringToFront();
-  await pan.click('#b-demo'); await espera(600);
-  ok(!(await pan.$eval('#v-app', (e) => e.hidden)), 'entra al panel');
+  await pan.bringToFront(); await espera(600);
+  ok(!(await pan.$eval('#v-app', (e) => e.hidden)), 'se abre directamente en las comandas, sin puerta de entrada');
+  ok(await pan.$eval('#demoAviso', (e) => /Demostración/.test(e.textContent) && e.getClientRects().length > 0), 'y dice que es una demostración');
+  ok(await pan.evaluate(() => [...document.querySelectorAll('.carril button')].map((b) => b.querySelector('span').textContent).join()) === 'Comandas,Listos,Tomar nota,Carta,Ajustes' && !(await pan.$$eval('[data-salir]', (v) => v.some((b) => b.closest('#v-app') && b.getClientRects().length))), 'el menú tiene cinco sitios, sin «Salir» ni sonido');
+  ok(await pan.$eval('#apSonido', (e) => !e.checked), 'el sonido está apagado de salida, en Ajustes');
   ok(!(await pan.$eval('#sinPedidos', (e) => e.hidden)), 'sin pedidos dice que aún no hay');
   ok((await pan.$$eval('[data-logo] svg', (x) => x.length)) >= 1, 'pinta el logotipo');
 
@@ -64,27 +65,32 @@ try {
   await pideCliente(cli, 'tarta-zanahoria', 'efectivo');
   await espera(500);
   const nNuevo = await texto(pan, '#nNuevo');
-  ok(nNuevo === '2', `llegan los 2 pedidos a «Nuevos» (${nNuevo})`);
+  ok(nNuevo === '2', `llegan los 2 pedidos a «Comandas» (${nNuevo})`);
   ok((await pan.title()).startsWith('(2)'), `el título de la pestaña avisa: «${await pan.title()}»`);
   const tarj = await pan.$$eval('#l-nuevo .comanda', (xs) => xs.map((x) => x.textContent));
   ok(tarj[0].includes('Mesa 2') && tarj[0].includes('Red Velvet') && /5,00\s€/.test(tarj[0]), 'la comanda dice mesa, producto y total', tarj[0].slice(0, 160));
   ok(tarj[0].includes('<b onmouseover') && !(await pan.$('#l-nuevo .comanda b[onmouseover]')), 'la nota del cliente sale como texto');
-  ok(tarj[0].includes('Efectivo · por cobrar'), 'dice que se cobra en efectivo');
+  ok(tarj[0].includes('Por cobrar'), 'dice que está por cobrar');
 
   await pan.bringToFront();
-  await pan.click('#l-nuevo .com-acciones .btn'); await espera(600); // «Empezar a preparar» del más antiguo
-  ok((await texto(pan, '#nPrep')) === '1', 'pasa a «Preparando»');
+  ok((await pan.$$eval('#l-nuevo .comanda', (v) => [...v[0].querySelectorAll('.com-acciones button')].map((b) => b.textContent).join())) === 'Ticket,Listo', 'cada comanda tiene dos botones: Ticket y Listo');
+  const primera = await pan.$eval('#l-nuevo .comanda', (e) => e.dataset.id), toast = () => pan.$eval('#toast', (e) => (e.hidden ? '' : e.textContent));
+  await pan.click('#l-nuevo .com-listo'); await espera(700);
+  ok((await texto(pan, '#nServ')) === '1' && (await texto(pan, '#nNuevo')) === '1' && !(await pan.$(`#l-nuevo [data-id="${primera}"]`)), '«Listo» la descuelga y pasa a «Listos»');
+  ok(/Mesa 2, listo/.test(await toast()), 'y lo dice, con «Deshacer»', await toast()); await pan.click('#toast button'); await espera(400);
+  ok((await texto(pan, '#nServ')) === '0' && await pan.$(`#l-nuevo [data-id="${primera}"]`), '«Deshacer» la vuelve a colgar'); await espera(400);
+  await pan.click(`#l-nuevo [data-id="${primera}"] .com-listo`); await espera(700);
   await cli.bringToFront();
   await cli.click('#btnPedido'); await espera(500);
   ok(await cli.$eval('#pedido', (d) => d.open) && !(await cli.$('.seg-pasos')), 'el cliente ya no sigue estados: la bolsa abre «Mi pedido»');
   await cli.keyboard.press('Escape'); await espera(200);
   await pan.bringToFront();
-  await pan.click('#l-preparando .com-acciones .btn'); await espera(500); // Servido
-  ok((await texto(pan, '#nServ')) === '1', 'pasa a «Servidos»');
+  await pan.click('[data-pestana="listos"]'); await espera(200);
+  ok((await texto(pan, '#l-servido h2')) === `Por cobrar${await texto(pan, '#l-servido .com-total')}`, 'en «Listos» se ve lo que falta por cobrar', await texto(pan, '#l-servido h2'));
   const bCobro = await pan.$$eval('#l-servido .com-acciones .btn', (bs) => bs.map((b) => b.textContent));
-  ok(bCobro.includes('Cobrado en efectivo'), 'ofrece «Cobrado en efectivo»');
-  await pan.click('#l-servido .com-acciones .btn'); await espera(500);
-  ok((await texto(pan, '#l-servido .comanda')).includes('Efectivo · cobrado'), 'queda cobrado');
+  ok(bCobro.includes('Cobrar'), 'ofrece «Cobrar»');
+  await pan.click('#l-servido .com-acciones .btn:not(.com-ticket)'); await espera(500);
+  ok((await texto(pan, '#l-servido .comanda')).includes('Cobrado') && /^Cobrados5,00/.test(await texto(pan, '#l-servido h2')), 'queda cobrado', await texto(pan, '#l-servido h2'));
 
   // sin avisos de mesa (se quitaron)
   ok(!(await pan.$('#avisos')) && !(await cli.$('[data-aviso]')), 'ni la carta tiene botones de camarero/cuenta ni el panel zona de avisos');
@@ -94,6 +100,13 @@ try {
   await espera(600);
   const am = await pan.$$eval('#l-nuevo .comanda', (xs) => xs.map((x) => x.textContent).find((t) => t.includes('Mesa 3')) || '');
   ok(/no cuadra|decía 1,00/.test(am) && /5,00\s€/.test(am), 'un total amañado se detecta y se cobra el de la carta', am.slice(0, 200));
+
+  // por dentro: el tique entero, y anular en dos pasos
+  await pan.click('[data-pestana="comandas"]'); await espera(200); const quedan = Number(await texto(pan, '#nNuevo')); await pan.evaluate(() => [...document.querySelectorAll('#l-nuevo .comanda')].find((x) => x.textContent.includes('Mesa 3')).querySelector('.com-mas').click()); await espera(200);
+  ok(await pan.$eval('#dlgComanda', (d) => d.open) && /TOTAL/.test(await texto(pan, '#cmPapel')), '«Más» enseña el tique como sale en papel');
+  const bt = (t) => pan.evaluate((x) => { const b = [...document.querySelectorAll('#cmBotones button')].find((y) => y.textContent === x); if (b) b.click(); return !!b; }, t);
+  await bt('Anular el pedido'); await espera(100); ok(Number(await texto(pan, '#nNuevo')) === quedan && /¿Anular/.test(await texto(pan, '#cmAviso')), 'anular pregunta antes'); await bt('No, dejarlo'); await espera(100); ok(!(await texto(pan, '#cmAviso')), 'y se puede decir que no');
+  await bt('Anular el pedido'); await bt('Sí, anular'); await espera(500); ok(Number(await texto(pan, '#nNuevo')) === quedan - 1 && !(await pan.$eval('#dlgComanda', (d) => d.open)), 'al confirmar, desaparece de las comandas', await texto(pan, '#nNuevo'));
 
   // carta: agotar y cambiar precio
   await pan.click('[data-pestana="carta"]'); await espera(300);

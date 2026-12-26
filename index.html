@@ -25,16 +25,6 @@
   <p class="sub">Este panel necesita los datos de su Supabase en <code>conexion.js</code>. Mira <code>PANEL.md</code>.</p>
 </main>
 
-<!-- Entrar en la demostración -->
-<main class="tarjeta" id="v-demo" hidden>
-  <div class="marca"><span class="logo" data-logo></span><span>Panel del local</span></div>
-  <h1>Comandas, carta y mesas</h1>
-  <p class="sub">Aquí llegan los pedidos que hacen los clientes desde el QR de cada mesa: qué han pedido, de qué mesa y cómo pagan. Desde aquí también se marcan productos agotados, se cambian precios y se imprimen los QR.</p>
-  <button class="btn" type="button" id="b-demo">Entrar en la demostración</button>
-  <p class="nota"><b>Demostración de ImpactWere.</b> Verás los pedidos de prueba que haga cualquiera desde la carta de demostración, y se borran solos. Usa datos inventados. <a href="privacidad.html">Privacidad y qué se guarda</a></p>
-  <p class="nota">Para probarlo: abre <a id="enlaceWeb" href="https://impactwere.com/mentacanela/?mesa=4" target="_blank" rel="noopener">la carta como si estuvieras en la mesa 4</a> o escanea el QR de «Probar con el móvil» con cualquier móvil, pide algo y míralo llegar aquí.</p>
-</main>
-
 <!-- Entrar (Supabase) -->
 <main class="tarjeta" id="v-entrar" hidden>
   <div class="marca"><span class="logo" data-logo></span><span>Panel del local</span></div>
@@ -109,51 +99,56 @@
   <button type="button" class="btn btn-2" data-salir>Volver</button>
 </main>
 
-<!-- La aplicación -->
-<div id="v-app" class="columnas-solas" hidden>
-  <header class="barra">
-    <div class="marca"><span class="logo" data-logo></span><span class="marca-sub">Panel</span></div>
-    <nav class="pestanas" aria-label="Secciones del panel">
-      <button type="button" data-pestana="comandas" aria-current="page">Comandas <span class="burbuja" id="numNuevos" hidden>0</span></button>
-      <button type="button" data-pestana="nota">Tomar nota</button>
-      <button type="button" data-pestana="carta">Carta</button>
-      <button type="button" data-pestana="movil">Probar con el móvil</button>
-      <button type="button" data-pestana="mesas">Mesas y QR</button>
-      <button type="button" data-pestana="ajustes">Ajustes</button>
-    </nav>
-    <div class="barra-der">
-      <span class="conexion" id="conexion" data-ok="si"><i aria-hidden="true"></i><span>Conectado</span></span>
-      <button type="button" class="btn btn-peq btn-oscuro mal" id="b-impresora" hidden>Conectar la impresora</button>
-      <button type="button" class="btn btn-peq btn-oscuro" id="b-sonido" aria-pressed="false">🔔 Activar sonido</button>
-      <button type="button" class="btn btn-peq btn-oscuro" data-salir>Salir</button>
-    </div>
-  </header>
-  <p class="demo-aviso" id="demoAviso" hidden>Demo · Usa datos de prueba. Escanea el QR de «Probar con el móvil» con cualquier móvil y pide.</p>
-  <p class="demo-aviso aviso-clave" id="claveAviso" role="alert" hidden><span></span> <button type="button" class="btn btn-peq btn-2" data-cambia-clave>Cambiar mi contraseña</button></p>
-  <p class="demo-aviso aviso-clave" id="ticketAviso" role="alert" hidden><span></span> <button type="button" class="btn btn-peq btn-2" id="ticketYa">Probar ahora</button></p>
-  <div id="devolver" role="alert"></div>
+<!-- La aplicación. En horizontal, el menú va a un lado y las comandas ocupan todo el alto; de pie, el menú va abajo -->
+<svg class="iconos" aria-hidden="true" focusable="false">
+  <symbol id="i-comandas" viewBox="0 0 24 24"><path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21zM9 8h6M9 12h6"/></symbol>
+  <symbol id="i-listos" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></symbol>
+  <symbol id="i-nota" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16 4.5 19.5 8 8.5 19zM13.5 7l3.5 3.5"/></symbol>
+  <symbol id="i-carta" viewBox="0 0 24 24"><path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8.5 3.2c-.9 1.1.9 1.9 0 3M12.5 3.2c-.9 1.1.9 1.9 0 3"/></symbol>
+  <symbol id="i-ajustes" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M7 9V4h10v5M7 17H5.5A1.5 1.5 0 0 1 4 15.5v-5A1.5 1.5 0 0 1 5.5 9h13a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H17M7 14h10v6H7z"/></symbol>
+  <symbol id="i-hecho" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-mas" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01"/></symbol>
+</svg>
+<div id="v-app" hidden>
+  <nav class="carril" aria-label="Secciones del panel">
+    <span class="logo" data-logo></span>
+    <button type="button" data-pestana="comandas" aria-current="page"><svg aria-hidden="true"><use href="#i-comandas"/></svg><span>Comandas</span><b class="burbuja" id="numNuevos" hidden>0</b></button>
+    <button type="button" data-pestana="listos"><svg aria-hidden="true"><use href="#i-listos"/></svg><span>Listos</span></button>
+    <button type="button" data-pestana="nota"><svg aria-hidden="true"><use href="#i-nota"/></svg><span>Tomar nota</span></button>
+    <button type="button" data-pestana="carta" class="solo-jefe"><svg aria-hidden="true"><use href="#i-carta"/></svg><span>Carta</span></button>
+    <button type="button" data-pestana="ajustes"><svg aria-hidden="true"><use href="#i-ajustes"/></svg><span>Ajustes</span></button>
+  </nav>
+  <a class="demo" id="demoAviso" href="privacidad.html" hidden>Demostración</a>
+  <div class="cuerpo">
+  <div class="tiras">
+    <p class="tira" id="conexion" data-ok="si" role="status" hidden><span>Conectado</span></p>
+    <p class="tira" id="impresoraAviso" role="status" hidden><span>La impresora no está conectada.</span> <button type="button" class="btn btn-peq btn-2" id="b-impresora" hidden>Conectar la impresora</button></p>
+    <p class="tira" id="ticketAviso" role="alert" hidden><span></span> <button type="button" class="btn btn-peq btn-2" id="ticketYa">Probar ahora</button></p>
+    <p class="tira" id="claveAviso" role="alert" hidden><span></span> <button type="button" class="btn btn-peq btn-2" data-cambia-clave>Cambiar mi contraseña</button></p>
+    <div id="devolver" role="alert"></div>
+  </div>
 
+  <!-- Comandas: los tiques por hacer, colgados del más antiguo al más nuevo -->
+  <main class="hoja" id="p-comandas">
+    <h1 class="sr">Comandas por hacer: <span id="nNuevo">0</span></h1>
+    <div class="colgador" id="l-nuevo"></div>
+    <div class="vacio" id="sinPedidos">
+      <p>Todo listo</p>
+      <p class="ayuda">Los pedidos nuevos aparecen aquí.</p>
+      <button type="button" class="btn btn-2" data-probar hidden>Enviar un pedido de prueba</button>
+    </div>
+  </main>
 
-  <!-- Comandas -->
-  <main class="hoja hoja-ancha" id="p-comandas">
-    <div class="com-arriba">
-    <div class="resumen" id="resumen"></div>
-    <div class="filtros">
-      <label for="filtroMesa">Ver</label>
-      <select id="filtroMesa"><option value="">Todas las mesas</option></select>
-      <button type="button" class="btn btn-peq btn-2" id="b-probar">Enviar un pedido de prueba</button>
-    </div>
-    </div>
-    <div class="columnas">
-      <section class="columna" aria-labelledby="col-nuevo"><h2 id="col-nuevo">Nuevos <span id="nNuevo">0</span></h2><div class="lista" id="l-nuevo"></div></section>
-      <section class="columna" aria-labelledby="col-prep"><h2 id="col-prep">Preparando <span id="nPrep">0</span></h2><div class="lista" id="l-preparando"></div></section>
-      <section class="columna" aria-labelledby="col-serv"><h2 id="col-serv">Servidos <span id="nServ">0</span></h2><div class="lista" id="l-servido"></div></section>
-    </div>
-    <p class="vacio-grande" id="sinPedidos">Aún no hay pedidos. Cuando un cliente pida desde el QR de su mesa, aparecerá aquí con un aviso sonoro.</p>
+  <!-- Listos: lo que ya ha salido, con lo que queda por cobrar arriba -->
+  <main class="hoja" id="p-listos" hidden>
+    <h1 class="sr">Pedidos listos: <span id="nServ">0</span></h1>
+    <div id="l-servido"></div>
+    <div class="vacio" id="sinListos"><p>Nada por aquí</p><p class="ayuda">Al pulsar «Listo» en una comanda, pasa a esta lista.</p></div>
   </main>
 
   <!-- Tomar nota: para quien no pide con su móvil. Sirve igual en la tablet de la barra y en el móvil del camarero -->
-  <main class="hoja hoja-ancha" id="p-nota" hidden>
+  <main class="hoja" id="p-nota" hidden>
     <h1 class="sr">Tomar nota</h1>
     <div class="nota-hoja">
       <section class="nota-carta" aria-label="Productos">
@@ -203,7 +198,7 @@
         <ol>
           <li><b>Escanea el QR</b> con la cámara del móvil. La carta se abre sabiendo la mesa.</li>
           <li><b>Pide</b> lo que quieras y elige cómo pagar: en efectivo o con el móvil (el pago es simulado, no se cobra nada).</li>
-          <li><b>Mira «Comandas»</b>: el pedido llega con su mesa y su forma de pago. Pásalo a «Preparando» y a «Servido» y el móvil lo ve al momento.</li>
+          <li><b>Mira «Comandas»</b>: el pedido llega con su mesa y su forma de pago. Pulsa «Listo» cuando salga.</li>
         </ol>
         <p class="ayuda">Usa datos de prueba: no escribas tu nombre ni nada personal en la nota.</p>
       </div>
@@ -223,32 +218,38 @@
   <main class="hoja" id="p-ajustes" hidden>
     <h1>Ajustes</h1>
     <section class="caja" id="aparato">
-      <h2>Este aparato: pantalla e impresora</h2>
-      <p class="ayuda">Se guarda al momento y solo en este aparato: la tablet de la barra y el móvil de cada uno pueden ir distintos.</p>
+      <h2>Esta pantalla</h2>
+      <label class="interruptor"><input type="checkbox" id="apSonido"> Sonido al llegar un pedido</label>
       <div class="campos">
         <label class="campo"><span>Tamaño de la letra y los botones</span><select id="apTam"><option value="auto">Automático</option><option value="1">Normal</option><option value="1.2">Grande</option><option value="1.4">Muy grande</option></select></label>
-        <label class="campo"><span>Cómo imprime</span><select id="apVia"></select></label>
-        <label class="campo"><span>Ancho del papel</span><select id="apAncho"><option value="80">80 mm (el normal)</option><option value="58">58 mm (estrecho)</option></select></label>
+        <label class="campo" id="apGiroL" hidden><span>Posición de la pantalla</span><select id="apGiro"><option value="auto">Según se ponga el aparato</option><option value="horizontal">Siempre en horizontal</option></select></label>
       </div>
+      <button type="button" class="btn btn-peq btn-2" id="apPantalla">Pantalla completa</button>
+    </section>
+    <section class="caja" id="impresora">
+      <h2>Impresora de tickets</h2>
+      <p class="estado" id="apEstado" role="status"></p>
+      <label class="interruptor" id="apAutoL"><input type="checkbox" id="apAuto"> Imprimir automáticamente cada pedido nuevo</label>
+      <label class="campo"><span>Cómo está conectada</span><select id="apVia"></select></label>
       <p class="ayuda" id="apAyuda"></p>
-      <label class="campo ap-ip" id="apIpL" hidden><span>Dirección de la impresora</span><input type="text" id="apIp" inputmode="decimal" maxlength="15" placeholder="192.168.1.50" autocomplete="off"></label>
-      <div class="ap-botones" id="apHalladas"></div>
-      <label class="check" id="apAutoL"><input type="checkbox" id="apAuto"> Imprimir automáticamente cada pedido nuevo</label>
-      <label class="check" id="apTildesL"><input type="checkbox" id="apSinTildes"> Las tildes salen mal: imprimir sin ellas</label>
       <div class="ap-botones">
         <button type="button" class="btn btn-peq" id="apConecta">Conectar la impresora</button>
         <button type="button" class="btn btn-peq btn-2" id="apPrueba">Imprimir una prueba</button>
-        <button type="button" class="btn btn-peq btn-2" id="apPantalla">Pantalla completa</button>
       </div>
-      <p class="ayuda" id="apEstado" role="status"></p>
-      <details class="ap-datos"><summary>Datos de este aparato</summary><p id="apDatos"></p></details>
+      <div class="ap-botones" id="apHalladas"></div>
+      <details id="apMas"><summary>Si algo sale mal</summary>
+        <label class="campo ap-ip" id="apIpL" hidden><span>Dirección de la impresora</span><input type="text" id="apIp" inputmode="decimal" maxlength="15" placeholder="192.168.1.50" autocomplete="off"></label>
+        <label class="campo ap-ip"><span>Ancho del papel</span><select id="apAncho"><option value="80">80 mm (el normal)</option><option value="58">58 mm (estrecho)</option></select></label>
+        <label class="check" id="apTildesL"><input type="checkbox" id="apSinTildes"> Las tildes salen mal: imprimir sin ellas</label>
+        <p class="ayuda" id="apDatos"></p>
+      </details>
     </section>
-    <section class="caja">
+    <section class="caja solo-jefe" id="horario">
       <h2>Horario</h2>
       <p class="ayuda">Hasta dos tramos por día. Si cierras a medianoche, pon 00:00. Sale en la web y decide si «Abierto ahora».</p>
       <div id="horarioEditor" class="horario-ed"></div>
     </section>
-    <section class="caja">
+    <section class="caja solo-jefe">
       <h2>Pedidos</h2>
       <div class="campos">
         <label class="campo"><span>Número de mesas</span><input type="number" id="ajMesas" min="1" max="80" inputmode="numeric"></label>
@@ -260,12 +261,24 @@
         <p class="ayuda" id="ajMovilAviso" hidden></p>
       </fieldset>
     </section>
-    <p class="ayuda">El horario y los pedidos se guardan con el botón «Guardar cambios» de abajo.</p>
+    <section class="caja solo-jefe" id="cajaQR">
+      <h2>Códigos QR de las mesas</h2>
+      <button type="button" class="btn btn-2" data-pestana="mesas">Ver e imprimir los QR</button>
+    </section>
+    <section class="caja" id="cajaDemo" hidden>
+      <h2>Demostración</h2>
+      <p class="ayuda">Es una demostración de ImpactWere. Aquí llegan los pedidos de prueba que haga cualquiera desde la carta de demostración, y se borran solos. Usa datos inventados.</p>
+      <div class="ap-botones">
+        <button type="button" class="btn btn-2" id="b-probar" data-probar>Enviar un pedido de prueba</button>
+        <button type="button" class="btn btn-2" data-pestana="movil">Probar con el móvil</button>
+      </div>
+    </section>
     <section class="caja" id="miCuenta" hidden>
       <h2>Tu cuenta</h2>
       <p class="ayuda">Al cambiar la contraseña se cierra la sesión en los demás aparatos donde hayas entrado.</p>
-      <button type="button" class="btn btn-2" data-cambia-clave>Cambiar mi contraseña</button>
+      <div class="ap-botones"><button type="button" class="btn btn-2" data-cambia-clave>Cambiar mi contraseña</button><button type="button" class="btn btn-2" data-salir>Cerrar sesión</button></div>
     </section>
+    <p class="nota"><a href="privacidad.html">Privacidad y qué se guarda</a></p>
   </main>
 
   <div class="guardar" id="barraGuardar" hidden>
@@ -273,8 +286,19 @@
     <button type="button" class="btn btn-peq btn-2" id="b-descartar">Descartar</button>
     <button type="button" class="btn btn-peq" id="b-guardar">Guardar cambios</button>
   </div>
-  <div class="toast" id="toast" role="status" hidden></div>
+  <div class="toast" id="toast" hidden><span role="status"></span><button type="button" hidden></button></div>
+  </div>
 </div>
+
+<!-- Una comanda por dentro: el tique tal como sale en papel, y lo que se hace de vez en cuando (cobrar antes, anular, devolverla) -->
+<dialog class="dlg dlg-cm" id="dlgComanda" aria-labelledby="cmT">
+  <div class="cm-hoja"><div class="papel" id="cmPapel"></div></div>
+  <div class="cm-lado">
+    <h2 id="cmT"></h2>
+    <p class="cm-aviso" role="alert" id="cmAviso"></p>
+    <div class="cm-botones" id="cmBotones"></div>
+  </div>
+</dialog>
 
 <dialog class="dlg" id="dlgNuevo">
   <form method="dialog" id="f-nuevo">

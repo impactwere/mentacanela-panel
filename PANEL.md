@@ -38,7 +38,7 @@ Para el local de verdad:
 6. La primera vez que el encargado entre, el panel le enseña un QR para Google/Microsoft Authenticator. Después, cada entrada
    pide contraseña + código de 6 cifras. Sin el código (aal2), la base de datos no le deja ver ni tocar nada.
    Hacer ese primer alta **en persona**, nada más crear la cuenta: hasta entonces solo la protege la contraseña.
-7. **Imprimir los QR desde el panel** («Mesas y QR») después de instalar: cada uno lleva la clave de su mesa y sin ella no se puede
+7. **Imprimir los QR desde el panel** (en un ordenador: Ajustes → «Mesas y QR»; en la app no sale) después de instalar: cada uno lleva la clave de su mesa y sin ella no se puede
    pedir. Los QR de la demo no valen para la versión real.
 8. Cambiar `privacidad.html` de los dos por la del local: están escritas en `Proyectos/MentaCanela/Contrato_y_documentación/`
    («privacidad de la CARTA» y «del PANEL», versión real). Hay que rellenar lo que va entre [corchetes].
@@ -168,7 +168,7 @@ Se elige cómo imprime en Ajustes, y cada aparato puede ir distinto:
   leer, escribir ni borrar. Se consulta en Supabase: `select * from public.registro order by n desc limit 100;`
 - Una carta estropeada (sin productos, precio imposible, horario roto) no se puede guardar, y las notas llegan sin caracteres tramposos.
 - Caídas (`pruebas/caidas.mjs`): si el servidor falla o contesta cualquier cosa, la carta no da el pedido por enviado; el panel avisa,
-  conserva lo que hay en pantalla y se recupera solo. «Salir» y el cierre por inactividad borran la sesión del aparato aunque no haya red.
+  conserva lo que hay en pantalla y se recupera solo. «Cerrar sesión» (en Ajustes) y el cierre por inactividad borran la sesión del aparato aunque no haya red.
 - Limpieza cada hora (`limpieza()`, pg_cron): notas de los clientes a las 24 horas, pedidos a los 90 días y registro a los 180.
 - Cada cambio de carta guarda la versión anterior (últimas 60) en `carta_historial` (se mira en el SQL Editor).
 - GraphQL, que Supabase puede traer encendido, se quita al instalar: no se usa y enseña cómo está hecha la base de datos.

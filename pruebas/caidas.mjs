@@ -24,7 +24,7 @@ async function panelCaidas(fallas) {
   await hasta(async () => await n() === 1); ok(await vista(p) === 'app' && await n() === 1, 'panel · entra con la librería real y ve el pedido', await vista(p));
   for (const falla of fallas) {
     const antes = await n(); E.falla = falla; const avisa = await hasta(async () => await con() === 'no', 25000); const siguen = await n();
-    let mentira = false; { const id = await p.$eval('#l-nuevo .comanda', (e) => e.dataset.id); await p.evaluate(() => document.querySelector('#l-nuevo .com-acciones button').click()); const libre = await hasta(async () => !await p.$eval(`#l-nuevo .comanda[data-id="${id}"] .com-acciones button`, (b) => b.disabled), 14000); mentira = !libre || !await p.$(`#l-nuevo .comanda[data-id="${id}"]`); }
+    let mentira = false; { const id = await p.$eval('#l-nuevo .comanda', (e) => e.dataset.id); await p.evaluate(() => document.querySelector('#l-nuevo .com-listo').click()); const libre = await hasta(async () => !await p.$eval(`#l-nuevo .comanda[data-id="${id}"] .com-listo`, (b) => b.disabled), 14000); mentira = !libre || !await p.$(`#l-nuevo .comanda[data-id="${id}"]`); }
     E.mete(); E.falla = ''; const vuelve = await hasta(async () => await n() === antes + 1 && await con() === 'si', 16000);
     ok(avisa && siguen === antes && !mentira && vuelve && await vista(p) === 'app', `panel · ${falla}: avisa, no pierde pedidos ni miente al tocar, y al volver aparece lo que entró`, JSON.stringify({ avisa, siguen, antes, mentira, vuelve, v: await vista(p), n: await n() }));
   }
