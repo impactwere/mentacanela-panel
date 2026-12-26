@@ -404,7 +404,9 @@
   }
   /** El tique de un pedido. Se guarda y solo se rehace si algo ha cambiado: así no parpadea ni pierde el foco cada vez que entra otro. Que haya salido su ticket se
       apunta sin rehacerlo: si justo entonces hay un dedo en «Listo», ese toque se perdería. */
-  const marcaTicket = (p) => { const tk = $('.com-ticket', p.nodo); if (!tk || tk.disabled) return; tk.lastElementChild.textContent = p.impreso ? 'Ticket ✓' : 'Ticket'; tk.setAttribute('aria-label', tk.getAttribute('aria-label').replace(/^(Volver a imprimir|Imprimir)/, p.impreso ? 'Volver a imprimir' : 'Imprimir')); };
+  /** Lo que pone el botón del ticket. Cuando dice algo más que «Ticket» va sin el icono: con los dos no cabe en un tique estrecho. */
+  const diceTicket = (tk, t) => { tk.lastElementChild.textContent = t; tk.classList.toggle('dice', t !== 'Ticket'); };
+  const marcaTicket = (p) => { const tk = $('.com-ticket', p.nodo); if (!tk || tk.disabled) return; diceTicket(tk, p.impreso ? 'Ticket ✓' : 'Ticket'); tk.setAttribute('aria-label', tk.getAttribute('aria-label').replace(/^(Volver a imprimir|Imprimir)/, p.impreso ? 'Volver a imprimir' : 'Imprimir')); };
   function nodoDe(p) {
     const f = [porHacer(p), p.pagado, p.pago, p.pagoMetodo, p.pagoPrueba].join(); if (p.nodo && p.firma === f) { marcaTicket(p); return p.nodo; }
     try { p.nodo = tarjeta(p); } catch (e) { const m = el('article', 'comanda'); m.dataset.id = p.id; m.append(el('span', 'com-hora'), el('p', 'com-alerta', `⚠ El pedido #${p.codigo || '—'} ha llegado mal: pregunta en la ${mesaTxt(p.mesa).toLowerCase()}.`)); p.nodo = m; console.warn('Pedido ilegible', e); } // uno roto no esconde los demás
@@ -466,8 +468,8 @@
     : !p.rev.cuadra ? el('p', 'com-alerta', `⚠ El móvil decía ${MC.euros(p.total)}; con la carta son ${MC.euros(p.rev.total)}. Cobra ${MC.euros(p.rev.total)}.`) : '');
   function botonesDe(p, haz) { // «Ticket» y «Listo»; lo demás, dentro de «Más»
     const acc = el('div', 'com-acciones'), de = `de la ${mesaTxt(p.mesa).toLowerCase()}, pedido ${p.codigo || ''}`;
-    const tk = el('button', 'btn btn-2 com-ticket'); tk.type = 'button'; tk.append(icono('ticket'), el('span', '', p.impreso ? 'Ticket ✓' : 'Ticket')); tk.setAttribute('aria-label', `${p.impreso ? 'Volver a imprimir' : 'Imprimir'} el ticket ${de}`);
-    tk.addEventListener('click', async () => { const s = tk.lastElementChild, t = s.textContent; tk.disabled = true; s.textContent = T.elegida(aparato.via, aparato) ? 'Saliendo…' : 'Buscando…'; await imprimePedido(p); tk.disabled = false; s.textContent = p.impreso ? 'Ticket ✓' : t; });
+    const tk = el('button', 'btn btn-2 com-ticket'); tk.type = 'button'; tk.append(icono('ticket'), el('span')); diceTicket(tk, p.impreso ? 'Ticket ✓' : 'Ticket'); tk.setAttribute('aria-label', `${p.impreso ? 'Volver a imprimir' : 'Imprimir'} el ticket ${de}`);
+    tk.addEventListener('click', async () => { const t = tk.lastElementChild.textContent; tk.disabled = true; diceTicket(tk, T.elegida(aparato.via, aparato) ? 'Saliendo…' : 'Buscando…'); await imprimePedido(p); tk.disabled = false; diceTicket(tk, p.impreso ? 'Ticket ✓' : t); });
     acc.append(tk); if (haz) { const b = boton('Listo', 'com-listo', () => listo(p), 'hecho'); b.setAttribute('aria-label', `Listo: pedido ${de}`); acc.append(b); } else if (debe(p)) acc.append(boton('Cobrar', '', () => cobra(p)));
     return acc;
   }
@@ -941,7 +943,7 @@
   }
   /** Con cable de red: la busca en la red del local. Si hay una, es esa; si hay varias, se elige en los ajustes. */
   async function buscaImpresora() {
-    const b = $('#apConecta'); b.disabled = true; b.textContent = 'Buscando…'; sinHallar = ''; $('#apHalladas').replaceChildren(); let v; try { v = (await T.busca()).red; } finally { b.disabled = false; }
+    const b = $('#apConecta'); b.disabled = true; b.textContent = 'Buscando…'; sinHallar = ''; $('#apHalladas').replaceChildren(); let v; try { v = (await T.busca()).red; if (!v.length && aparato.ip) v = await T.conectar('red', aparato).then(() => [aparato.ip], () => []); } finally { b.disabled = false; } // la dirección que ya tiene vale aunque la búsqueda no la vea
     if (!v.length) { sinHallar = await pista(''); throw new Error('No se ha encontrado ninguna impresora en la red. Mira que esté encendida, con el cable de red puesto y en el mismo router que este aparato.'); }
     if (v.length === 1) { aparato.ip = v[0]; guardaAparato(); return true; }
     $('#apHalladas').replaceChildren(...v.map((ip) => { const x = el('button', 'btn btn-peq btn-2', ip); x.type = 'button'; x.addEventListener('click', () => ponIp(ip)); return x; }));
