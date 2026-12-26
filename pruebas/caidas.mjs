@@ -53,7 +53,8 @@ async function aLaVez() {
   const [a, b, c] = F.secciones.flatMap((s) => s.platos).filter((x) => !x.agotado && !x.oculto).slice(0, 3).map((x) => x.id); const fila = (id) => `.fila-ed[data-id="${id}"]`;
   await p.click('[data-pestana="carta"]'); await espera(200);
   let otra = 0; E.antesDeGuardar = async () => { if (!otra++) { E.parche = { ver: 2000, platos: { [c]: { agotado: true } }, nuevos: [] }; await p.focus(`${fila(b)} .fe-precio input`); } }; // la otra persona, en medio
-  await p.$eval(`${fila(a)} .interruptor input`, (x) => x.click()); await hasta(async () => ((E.parche.platos || {})[a] || {}).agotado === true); await espera(300);
+  // se busca y se pulsa en el mismo paso: en dos, con los relojes acelerados, la carta se repintaba en medio y el toque iba a un botón que ya no estaba
+  await p.evaluate((s) => document.querySelector(s).click(), `${fila(a)} .interruptor input`); await hasta(async () => ((E.parche.platos || {})[a] || {}).agotado === true); await espera(300);
   await p.$eval(`${fila(b)} .fe-precio input`, (x) => { x.select(); }); await p.keyboard.type('4.35'); await p.$eval(`${fila(b)} .fe-nombre textarea`, (x) => { x.focus(); x.select(); }); await p.keyboard.type('Nombre nuevo');
   await p.evaluate(() => document.querySelector('#b-guardar').click()); await hasta(async () => ((E.parche.platos || {})[b] || {}).precio === 4.35); const P = E.parche.platos || {};
   ok(otra > 1 && (P[a] || {}).agotado === true && (P[c] || {}).agotado === true && (P[b] || {}).precio === 4.35 && P[b].nombre === 'Nombre nuevo' && !p.errores.length, 'carta · el precio y el nombre escritos mientras se juntan los cambios de otra persona se guardan', JSON.stringify([otra, a, P[a], b, P[b], c, P[c], p.errores]));
