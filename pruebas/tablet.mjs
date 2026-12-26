@@ -32,14 +32,21 @@ const revisa = (p) => p.evaluate(() => {
     if (Math.max(r.height, caja.height) / z < 43.5 || Math.max(r.width, caja.width) / z < 43.5) mal.push(`pequeño: ${que} ${Math.round(r.width)}x${Math.round(r.height)}`);
     if (b.tagName === 'BUTTON' && (b.scrollHeight > b.clientHeight + 2 || b.scrollWidth > b.clientWidth + 2)) mal.push(`texto que se sale: ${que}`);
   }
+  for (const i of document.querySelectorAll('#v-app .fe-nombre textarea')) if (i.getClientRects().length && (i.scrollWidth > i.clientWidth + 1 || i.scrollHeight > i.clientHeight + 1)) mal.push(`cortado: ${i.value}`);
+  // Texto cortado por una caja que esconde lo que sobra: no mueve la página, así que lo de arriba no lo ve («En la ca…» en la carta con el móvil)
+  const w = document.createTreeWalker(document.querySelector('#v-app'), NodeFilter.SHOW_TEXT), g = document.createRange();
+  while (w.nextNode()) {
+    if (!w.currentNode.data.trim() || w.currentNode.parentElement.closest('[hidden]')) continue; g.selectNodeContents(w.currentNode); const r = g.getBoundingClientRect(); if (!r.width) continue;
+    for (let e = w.currentNode.parentElement; e && e.id !== 'v-app'; e = e.parentElement) { const s = getComputedStyle(e), c = e.getBoundingClientRect(); if (s.overflowX === 'visible') continue; if (/hidden|clip/.test(s.overflowX) && s.textOverflow !== 'ellipsis' && c.width > 4 && (r.right > c.right + 1 || r.left < c.left - 1)) mal.push(`cortado: ${w.currentNode.data.trim().slice(0, 30)}`); break; }
+  }
   return mal;
 });
 
 async function tamanos() {
-  const T = { 'terminal de 15" a 1920': [1920, 920, 1], 'terminal de 15" a 1280': [1280, 600, 1.5], 'tablet de 10"': [1280, 700, 1], 'tablet pequeña': [1024, 660, 1], 'tablet de pie': [800, 1180, 1], móvil: [390, 780, 2] };
+  const T = { 'terminal de 15" a 1920': [1920, 920, 1], 'terminal de 15" a 1280': [1280, 600, 1.5], 'tablet de 10"': [1280, 700, 1], 'tablet pequeña': [1024, 660, 1], 'tablet de pie': [800, 1180, 1], 'móvil grande': [412, 867, 2], móvil: [390, 780, 2], 'móvil pequeño': [360, 700, 2] };
   for (const [k, [w, h, d]] of Object.entries(T)) {
     const p = await local({ w, h, d }); await pruebas(p, 7); await hasta(async () => (await p.$$('#l-nuevo .comanda')).length === 7); const mal = [];
-    for (const t of ['comandas', 'nota', 'carta', 'mesas', 'ajustes']) { await pesta(p, t); await espera(200); mal.push(...(await revisa(p)).map((x) => `${t}: ${x}`)); if (FOTOS) await p.screenshot({ path: `${FOTOS}/${w}-${t}.png` }); }
+    for (const t of ['comandas', 'nota', 'carta', 'movil', 'mesas', 'ajustes']) { await pesta(p, t); await espera(200); mal.push(...(await revisa(p)).map((x) => `${t}: ${x}`)); if (FOTOS) await p.screenshot({ path: `${FOTOS}/${w}-${t}.png` }); }
     ok(!mal.length && !p.errores.length, `${k}: nada se sale ni es pequeño para el dedo`, [...new Set(mal)].slice(0, 6).join(' · ') + p.errores.join(' | '));
     if (w > 900) {
       await pesta(p, 'comandas'); await espera(150);

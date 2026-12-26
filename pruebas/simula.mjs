@@ -219,9 +219,9 @@ try {
   const juntos = () => pl(a).agotado === true && pl(b).precio === nPrecio && pl(c).oculto === true && !pl(d).agotado; for (let t = 0; t < 20 && !juntos(); t++) { await espera(500); C = await carta(); } // con el ordenador cargado, guardar tarda
   ok(juntos(), 'dos personas cambian la carta a la vez y no se pisan', JSON.stringify([a, pl(a).agotado, b, pl(b).precio, nPrecio, c, pl(c).oculto, d, pl(d).agotado]));
   // la jefa escribe sin guardar mientras la barra agota otro; luego guarda
-  await pon(jefa, `${fila(d)} .fe-nombre input`, uno(['Café <b>especial</b>', 'Tarta de la abuela 🎂', "L'été & Cía"])); const nom = await jefa.$eval(`${fila(d)} .fe-nombre input`, (x) => x.value);
+  await pon(jefa, `${fila(d)} .fe-nombre textarea`, uno(['Café <b>especial</b>', 'Tarta de la abuela 🎂', "L'été & Cía"])); const nom = await jefa.$eval(`${fila(d)} .fe-nombre textarea`, (x) => x.value);
   await toca(barra, `${fila(e)} .interruptor input`); await espera(2500);
-  ok(await jefa.$eval(`${fila(d)} .fe-nombre input`, (x) => x.value) === nom, 'lo que está a medio escribir no se borra solo');
+  ok(await jefa.$eval(`${fila(d)} .fe-nombre textarea`, (x) => x.value) === nom, 'lo que está a medio escribir no se borra solo');
   await toca(jefa, '#b-guardar'); await espera(700); C = await carta();
   ok(pl(d).nombre === nom && pl(e).agotado === true && pl(a).agotado === true, 'al guardar se juntan los cambios de las dos', JSON.stringify([pl(d).nombre, pl(e).agotado, pl(a).agotado]));
   // precios absurdos

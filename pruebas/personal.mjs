@@ -45,8 +45,8 @@ await pon(`${F} .fe-precio input`, ''); await guarda(); ok(/precio/i.test(await 
   ok(await p.$eval(s, (e) => e.value) === antes, 'la rueda del ratón encima de un precio no lo cambia', await p.$eval(s, (e) => e.value)); }
 
 console.log('Nombres:');
-await pon(`${F} .fe-nombre input`, '   '); await guarda(); ok(/nombre/i.test(await toast()) && plato(await publicada(), id).nombre.trim(), 'un nombre vacío: avisa', await toast());
-await pon(`${F} .fe-nombre input`, 'Café de la casa'); await guarda();
+await pon(`${F} .fe-nombre textarea`, '   '); await guarda(); ok(/nombre/i.test(await toast()) && plato(await publicada(), id).nombre.trim(), 'un nombre vacío: avisa', await toast());
+await pon(`${F} .fe-nombre textarea`, 'Café de la casa'); await guarda();
 const cl = await abre(`${BASE}/WEB_mentacanela/?mesa=2`, 390, 844);
 ok(await cl.evaluate((x) => { const r = MC.validaLinea(MC.aplicaParche(FICHA, JSON.parse(localStorage.getItem(x[0]))), { id: x[1], cant: 1, sel: Object.fromEntries((MC.plato(FICHA, x[1]).grupos || []).map((g) => [g, FICHA.grupos[g].items.slice(0, FICHA.grupos[g].min || 1).map((i) => i.id)])) }, { dia: 2, min: 600 }); return r.ok && r.linea.nombre === 'Café de la casa'; }, [`mc-carta-personal-${SEMILLA}`, id]), 'el nombre nuevo sale también en el pedido y en la comanda');
 

@@ -22,6 +22,7 @@ a { color: var(--menta-osc); }
 :focus-visible { outline: 3px solid #1E8A4C; outline-offset: 2px; }
 .ayuda { margin: 0 0 10px; font-size: 14.5px; color: var(--tinta-2); max-width: 70ch; }
 button, input, select { font: inherit; color: inherit; }
+button, .btn, .interruptor { -webkit-user-select: none; user-select: none; } /* con el dedo un poco de más, Android seleccionaba «Ticket» en vez de pulsarlo */
 
 /* ---------------------------------------------------------------- entrar */
 .tarjeta { width: min(460px, calc(100% - 24px)); margin: max(24px, 8vh) auto 32px; padding: 28px 24px; background: var(--papel); border: 1px solid var(--linea); border-radius: 22px; box-shadow: var(--sombra); }
@@ -146,20 +147,26 @@ input:focus, select:focus { border-color: var(--menta); outline: none; box-shado
 .fila-ed.es-oculto { background: #F7F4F0; }
 .fila-ed.es-oculto .fe-nombre { opacity: .6; }
 .fe-nombre { min-width: 0; }
-.fe-nombre input { border-color: transparent; background: transparent; font-weight: 600; padding-left: 6px; }
-.fe-nombre input:hover { border-color: #D3C5B3; }
+.fe-texto { display: grid; } /* la copia invisible de debajo da la altura: el nombre se lee entero, en las líneas que haga falta */
+.fe-texto::after { content: attr(data-v) ' '; visibility: hidden; }
+.fe-texto::after, .fe-texto textarea { grid-area: 1 / 1; box-sizing: border-box; min-width: 0; min-height: 44px; margin: 0; padding: 10px 12px 10px 6px; border: 1.5px solid transparent; font: inherit; font-weight: 600; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; }
+.fe-texto textarea { background: transparent; resize: none; }
+.fe-texto textarea:hover { border-color: #D3C5B3; }
+.fe-texto textarea:focus { border-color: var(--menta); background: #fff; }
 .fe-nombre small { display: block; padding-left: 8px; color: var(--tinta-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fe-precio { position: relative; }
 .fe-precio input { text-align: right; padding-right: 26px; }
 .fe-precio span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--tinta-2); pointer-events: none; }
-.fila-ed.cambiado .fe-precio input, .fila-ed.cambiado .fe-nombre input { background: var(--amarillo); }
+.fila-ed.cambiado .fe-precio input, .fila-ed.cambiado .fe-nombre textarea { background: var(--amarillo); }
 .interruptor { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; min-height: 44px; }
 .interruptor input { appearance: none; width: 46px; height: 28px; min-height: 0; padding: 0; border-radius: 14px; background: #D3C5B3; border: 0; position: relative; cursor: pointer; transition: background .15s; flex: none; }
 .interruptor input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
 .interruptor input:checked { background: var(--menta); }
 .interruptor input:checked::after { transform: translateX(18px); }
 .interruptor.rojo input:checked { background: var(--mal); }
-@media (max-width: 640px) { .fila-ed { grid-template-columns: minmax(0, 1fr) 100px; } .fila-ed .interruptor { grid-column: span 1; } }
+/* De pie o en el móvil, el nombre va solo en su línea: cortado, media docena de desayunos parecían el mismo */
+@media (max-width: 900px) { .fila-ed { grid-template-columns: 110px auto auto 1fr; } .fe-nombre { grid-column: 1 / -1; } .fila-ed .btn { justify-self: end; } }
+@media (max-width: 640px) { .fila-ed { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fila-ed .interruptor { white-space: normal; } .fila-ed .btn { justify-self: stretch; } }
 
 /* ---------------------------------------------------------------- QR */
 .probar { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 28px; align-items: start; }

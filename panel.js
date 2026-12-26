@@ -543,7 +543,7 @@
     for (const k of ['horario', 'mesas', 'pagos', 'desayunosHasta']) if (!igual(base[k], mio[k])) pon(R, k, mio[k]);
     return R;
   }
-  const editando = () => !!document.querySelector('dialog[open]') || (document.activeElement && document.activeElement.matches('#cartaEditor input, #p-ajustes input'));
+  const editando = () => !!document.querySelector('dialog[open]') || (document.activeElement && document.activeElement.matches('#cartaEditor input, #cartaEditor textarea, #p-ajustes input'));
   /** Trae la carta si otra persona la ha cambiado. Con algo a medio escribir no se toca la pantalla: se junta al guardar. */
   let trayendo = false; // una lectura a la vez: si la red va lenta no se amontonan delante de la de los pedidos
   async function traeCarta() {
@@ -612,12 +612,14 @@
     f.classList.toggle('es-agotado', !!p.agotado); f.classList.toggle('es-oculto', !!p.oculto);
     f.classList.toggle('cambiado', !g || g.nombre !== p.nombre || Number(g.precio) !== Number(p.precio));
     const n = el('div', 'fe-nombre');
-    const inN = el('input'); inN.value = p.nombre; inN.maxLength = 80; inN.setAttribute('aria-label', `Nombre de ${p.nombre}`);
+    const inN = el('textarea'), cj = el('div', 'fe-texto'); inN.rows = 1; inN.value = cj.dataset.v = p.nombre; inN.maxLength = 80; cj.append(inN); // ocupa las líneas que pida: en una sola, «Desayuno: bebida y tostada con…» parecían todos el mismo
+    inN.setAttribute('aria-label', `Nombre de ${p.nombre}`);
     // al juntar los cambios de otra persona el borrador es otro, y con el cursor aquí la fila no se repinta: se escribe siempre en el de ahora
     const vivo = () => busca(borrador, p.id) || p;
-    inN.addEventListener('input', () => { if (inN.value.trim()) inN.removeAttribute('aria-invalid'); else inN.setAttribute('aria-invalid', 'true'); vivo().nombre = inN.value.trim() || p.nombre; marcaSucio(true); f.classList.add('cambiado'); });
+    inN.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); }); // un nombre no lleva saltos de línea
+    inN.addEventListener('input', () => { if (/[\r\n]/.test(inN.value)) inN.value = inN.value.replace(/\s*[\r\n]+\s*/g, ' '); cj.dataset.v = inN.value; if (inN.value.trim()) inN.removeAttribute('aria-invalid'); else inN.setAttribute('aria-invalid', 'true'); vivo().nombre = inN.value.trim() || p.nombre; marcaSucio(true); f.classList.add('cambiado'); });
     const ext = [(p.grupos || []).length ? 'con opciones' : '', p.desc || ''].filter(Boolean).join(' · ');
-    n.append(inN); if (ext) n.append(el('small', '', ext));
+    n.append(cj); if (ext) n.append(el('small', '', ext));
     const PL = window.MCPlantillas; const als = (p.alergenos || []).filter((a) => PL && PL.NOMBRE_AL[a]);
     if (als.length) { const s = el('span', 'fe-alergs'); s.setAttribute('aria-label', `Alérgenos: ${als.map((a) => PL.NOMBRE_AL[a]).join(', ')}`); als.forEach((a) => { const i = el('img'); i.src = PL.icoAl(a); i.alt = ''; i.title = PL.NOMBRE_AL[a]; i.width = 18; i.height = 18; s.append(i); }); n.append(s); }
     const pr = el('div', 'fe-precio');
@@ -706,7 +708,7 @@
     const s = borrador.secciones.find((x) => x.id === secNuevo);
     s.platos.push({ id, nombre, precio: MC.redondea(precio), desc, etiquetas: [], agotado: false, oculto: false, claves: [] });
     marcaSucio(true); pintaCarta();
-    setTimeout(() => { const f = $(`.fila-ed[data-id="${id}"] input`); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } }, 50);
+    setTimeout(() => { const f = $(`.fila-ed[data-id="${id}"] .fe-nombre textarea`); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } }, 50);
   });
 
   // ================================================================ ajustes
