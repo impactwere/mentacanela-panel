@@ -809,8 +809,9 @@
 
   // ================================================================ este aparato: tamaño e impresora (no se comparte con los demás)
   const T = window.MCTicket, APARATO = 'mc-panel-aparato';
-  const aparato = (() => { let g = {}; try { g = JSON.parse(localStorage.getItem(APARATO)) || {}; } catch (_) { /* sin guardar o roto: lo normal */ } const vias = T.vias(); return { tam: ['1', '1.2', '1.4'].includes(g.tam) ? g.tam : 'auto', via: vias.includes(g.via) ? g.via : vias[0], ancho: g.ancho === 58 ? 58 : 80, auto: g.auto === true, desde: Number(g.desde) || Date.now(), tildes: g.tildes !== false, ip: /^[\d.]{7,15}$/.test(g.ip) ? g.ip : '' }; })();
-  const guardaAparato = () => { try { localStorage.setItem(APARATO, JSON.stringify(aparato)); } catch (_) { toast('Este navegador no deja guardar los ajustes del aparato.', true); } };
+  let elegida = ''; // la vía que eligió una persona: si un día no está (el panel se abrió a medias, sin la app), se usa otra, pero no se guarda encima
+  const aparato = (() => { let g = {}; try { g = JSON.parse(localStorage.getItem(APARATO)) || {}; } catch (_) { /* sin guardar o roto: lo normal */ } const vias = T.vias(); if (typeof g.via === 'string') elegida = g.via; return { tam: ['1', '1.2', '1.4'].includes(g.tam) ? g.tam : 'auto', via: vias.includes(g.via) ? g.via : vias[0], ancho: g.ancho === 58 ? 58 : 80, auto: g.auto === true, desde: Number(g.desde) || Date.now(), tildes: g.tildes !== false, ip: /^[\d.]{7,15}$/.test(g.ip) ? g.ip : '' }; })();
+  const guardaAparato = () => { try { localStorage.setItem(APARATO, JSON.stringify({ ...aparato, via: elegida || aparato.via })); } catch (_) { toast('Este navegador no deja guardar los ajustes del aparato.', true); } };
   if (aparato.auto) guardaAparato(); // que «desde» quede escrito: sin él, lo que entra mientras se recarga no se imprimiría
   // Una pantalla táctil grande (los terminales de caja de 15") se usa de pie y a un brazo: con el tamaño normal, la letra queda pequeña.
   const tactilGrande = matchMedia('(pointer: coarse) and (min-width: 1600px)');
@@ -901,7 +902,7 @@
   async function conectaImpresora() { try { if (aparato.via === 'red' && !(await buscaImpresora())) { pintaAparato(); return; } await T.conectar(aparato.via, aparato); toast('Impresora conectada'); if (pendientes.size) vacia(); } catch (e) { if (!e || !['NotFoundError', 'AbortError'].includes(e.name)) toast(`No se ha podido conectar. ${motivoImpresora(e)}`, true); } pintaAparato(); }
   $('#apTam').addEventListener('change', (e) => { aparato.tam = e.target.value; guardaAparato(); ponTam(); });
   $('#apVia').addEventListener('change', (e) => {
-    aparato.via = e.target.value; guardaAparato(); pintaAparato(); if (!pendientes.size) return;
+    aparato.via = elegida = e.target.value; guardaAparato(); pintaAparato(); if (!pendientes.size) return;
     if (directa()) { vacia(); return; } // salen por la nueva
     toast(`${pendientes.size === 1 ? 'Queda 1 ticket' : `Quedan ${pendientes.size} tickets`} sin imprimir: pulsa «Ticket» en su comanda.`, true); pendientes.clear(); pintaPendientes(); // por esta vía hay que darle a cada uno
   });
