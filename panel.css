@@ -145,7 +145,7 @@ input:focus, select:focus { border-color: var(--menta); outline: none; box-shado
 @media (min-width: 700px) {
   .comanda.fila { grid-template-columns: minmax(0, 1fr) auto auto 48px; gap: 0 16px; }
   .fila .com-resumen { grid-column: 1; } .fila .com-pie, .fila .com-acciones, .fila .com-mas { grid-row: 1 / 3; } .fila .com-pie { grid-column: 2; flex-direction: column; align-items: flex-end; gap: 0; }
-  .fila .com-acciones { grid-column: 3; padding: 0; } .fila .com-acciones .btn { flex: 0 0 116px; } .fila .com-mas { grid-column: 4; }
+  .fila .com-acciones { grid-column: 3; padding: 0; } .fila .com-acciones .btn { flex: none; width: 116px; } .fila .com-mas { grid-column: 4; }
 }
 
 /* ---------------------------------------------------------------- una comanda por dentro */
