@@ -90,14 +90,14 @@
   }
   async function abreSerie() { if (!puerto.writable) await conTope(puerto.open({ baudRate: 9600 }), 15000, 'La impresora no contesta. ¿Está encendida y cerca?'); avisa(); }
   // La app dice qué ha pasado con cada ticket; «enviado» es que algo pudo salir en papel
-  const MOTIVOS = { conexion: 'La impresora no contesta. Mira que esté encendida y con su cable puesto.', papel: 'La impresora no tiene papel.', tapa: 'La impresora tiene la tapa abierta.', averia: 'La impresora da una avería: apágala y enciéndela.', ocupada: 'La impresora está ocupada con otro programa (la caja).', permiso: 'La impresora necesita permiso: pulsa «Conectar la impresora» y acepta.', corte: 'La impresora se ha cortado a mitad del ticket.' };
-  let bien = false;
+  const MOTIVOS = { conexion: 'La impresora no contesta. Mira que esté encendida y con su cable puesto.', papel: 'La impresora no tiene papel.', tapa: 'La impresora tiene la tapa abierta.', averia: 'La impresora da una avería: apágala y enciéndela.', ocupada: 'La impresora está ocupada con otro programa (la caja).', permiso: 'La impresora por USB necesita permiso: pulsa «Buscar impresora» en Ajustes y acepta.', corte: 'La impresora se ha cortado a mitad del ticket.' };
+  let bien = false, falla = ''; // «falla»: por qué no contestó la última vez
   async function conApp(t, { via, ip, clave, repite }, datos) {
-    let r; try { r = await app.pide(t, { destino: { via, ip }, datos, clave, repite }, via === 'usb' ? 60000 : 25000); } catch (e) { bien = false; avisa(); throw e; }
-    if (bien !== !!r.ok) { bien = !!r.ok; avisa(); } if (!r.ok) throw Object.assign(new Error(MOTIVOS[r.motivo] || MOTIVOS.conexion), { enviado: !!r.enviado }); return r;
+    let r; try { r = await app.pide(t, { destino: { via, ip }, datos, clave, repite }, via === 'usb' ? 60000 : 25000); } catch (e) { bien = false; falla = e.message; avisa(); throw e; }
+    const no = r.ok ? '' : MOTIVOS[r.motivo] || MOTIVOS.conexion; if (bien !== !!r.ok || falla !== no) { bien = !!r.ok; falla = no; avisa(); } if (no) throw Object.assign(new Error(no), { enviado: !!r.enviado }); return r;
   }
   /** Las impresoras que ve la app: { red: [direcciones], usb: [nombres] }. */
-  async function busca() { bien = false; const v = (await app.pide('busca')).impresoras || []; return { red: v.filter((x) => x.via === 'red').map((x) => x.ip), usb: v.filter((x) => x.via === 'usb').map((x) => x.nombre) }; }
+  async function busca() { bien = false; falla = ''; const v = (await app.pide('busca')).impresoras || []; return { red: v.filter((x) => x.via === 'red').map((x) => x.ip), usb: v.filter((x) => x.via === 'usb').map((x) => x.nombre) }; }
   /** Pide permiso y conecta. Tiene que salir de un toque de la persona (lo exige el navegador). */
   async function conectar(via, op = {}) {
     if (via === 'red' || via === 'usb') { await conApp('estado', { via, ip: op.ip }); return; }
@@ -143,5 +143,5 @@
     if (via === 'rawbt') { raiz.location.href = rawbt(b); return Promise.resolve(); }
     const r = cola.then(() => manda(via, b, { ip, clave, repite })); cola = r.catch(() => {}); return r;
   }
-  raiz.MCTicket = { lineas, prueba, bytesDe, escpos, rawbt, vias, busca, conectar, recuerda, elegida, conectada, imprimir, dibuja, alCambiar: (f) => { avisa = f; } };
+  raiz.MCTicket = { lineas, prueba, bytesDe, escpos, rawbt, vias, busca, conectar, recuerda, elegida, conectada, fallo: () => falla, imprimir, dibuja, alCambiar: (f) => { avisa = f; } };
 })(typeof window !== 'undefined' ? window : globalThis);

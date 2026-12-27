@@ -213,7 +213,7 @@ try {
   const [a, b, c, d, e] = [coge(), coge(), coge(), coge(), coge()];
   const precio = uno(['3,45', '0.05', '500', '7.2', '12.999']); const nPrecio = MC.redondea(Number(precio.replace(',', '.')));
   await toca(barra, `${fila(a)} .interruptor input`); // agotado
-  await pon(jefa, `${fila(b)} .fe-precio input`, precio.replace(',', '.')); await toca(jefa, '#b-guardar'); await espera(600);
+  await pon(jefa, `${fila(b)} .fe-precio input`, precio); await toca(jefa, '#b-guardar'); await espera(600);
   await Promise.all([toca(barra, `${fila(c)} .interruptor:not(.rojo) input`), toca(jefa, `${fila(d)} .interruptor input`)]); const libre = () => jefa.waitForFunction((s) => !document.querySelector(s).disabled, { timeout: 15000 }, `${fila(d)} .interruptor input`); /* mientras guarda está bloqueado: un toque ahí se pierde */ await espera(100); await libre(); await toca(jefa, `${fila(d)} .interruptor input`); await espera(100); await libre(); await espera(500); // las dos en el mismo instante
   let C = await carta(); const pl = (x) => MC.plato(C, x) || {};
   const juntos = () => pl(a).agotado === true && pl(b).precio === nPrecio && pl(c).oculto === true && !pl(d).agotado; for (let t = 0; t < 20 && !juntos(); t++) { await espera(500); C = await carta(); } // con el ordenador cargado, guardar tarda
@@ -231,7 +231,7 @@ try {
   ok(JSON.stringify(C.secciones) === antes, 'un precio que no vale no cambia nada', String(pl(b).precio)); await toca(barra, '#b-descartar'); await espera(200);
   // producto nuevo con nombre raro, dos veces el mismo
   await jefa.evaluate(() => document.querySelectorAll('.sec-ed-cab button')[1].click()); /* la segunda sección: la primera son los desayunos, que no se piden pasadas las 12:30 */ await espera(1); await espera(150);
-  await jefa.$eval('#n-nombre', (x) => { x.value = 'Roscón <script>alert(1)</script>'; }); await jefa.$eval('#n-precio', (x) => { x.value = '2.75'; }); await toca(jefa, '#b-nuevoOk'); await espera(200); await toca(jefa, '#b-guardar'); await espera(700);
+  await jefa.$eval('#n-nombre', (x) => { x.value = 'Roscón <script>alert(1)</script>'; }); await jefa.$eval('#n-precio', (x) => { x.value = '2.75'; }); await toca(jefa, '#b-nuevoOk'); await espera(900);
   C = await carta(); const nuevo = MC.platos(C).find((x) => /^Roscón/.test(x.nombre)); ok(nuevo && nuevo.precio === 2.75, 'el producto nuevo queda en la carta');
   // sin conexión: el interruptor no miente
   await espera(2500); averia.panel = true; await toca(barra, `${fila(d)} .interruptor input`); await espera(500);

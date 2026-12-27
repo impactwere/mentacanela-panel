@@ -63,7 +63,7 @@ await toca('#ajEfectivo'); if (await p.$eval('#ajMovil', (e) => e.checked)) awai
 
 console.log('Muchos productos nuevos:');
 await toca('[data-pestana="carta"]');
-for (let k = 0; k < 64; k++) { await toca('.sec-ed-cab button', k % 3); await p.evaluate((x) => { document.querySelector('#n-nombre').value = x[0]; document.querySelector('#n-precio').value = x[1]; }, [uno([`Producto ${k}`, `🍰 ${k}`, `<i>${k}</i>`, `Ñoño "${k}" & cía`]), '2.5']); await toca('#b-nuevoOk'); await p.evaluate(() => new Promise((r) => setTimeout(r, 5))); }
+for (let k = 0; k < 64; k++) { await toca('.sec-ed-cab button', k % 3); await p.evaluate((x) => { document.querySelector('#n-nombre').value = x[0]; document.querySelector('#n-precio').value = x[1]; }, [uno([`Producto ${k}`, `🍰 ${k}`, `<i>${k}</i>`, `Ñoño "${k}" & cía`]), '2.5']); await toca('#b-nuevoOk'); await p.waitForFunction(() => !document.querySelector('#dlgNuevo').open); }
 await guarda(); const enPanel = await p.$$eval('.fila-ed', (v) => v.length), enCarta = (await publicada()).secciones.reduce((n, s) => n + s.platos.length, 0);
 ok(enPanel === enCarta, 'los que se ven en el panel son los que hay en la carta', `${enPanel} contra ${enCarta} · ${await toast()}`);
 

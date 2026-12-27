@@ -109,7 +109,8 @@ impresora **Epos Now POS80GXa**: 80 mm, ESC/POS, con **USB, serie y cable de red
 - Si no la encuentra, dice en qué red ha buscado y cómo sacar la hoja con su dirección.
 - El panel se actualiza solo, como la web. La app solo hay que cambiarla si cambia la propia app.
 
-En **Ajustes → Este aparato**: «Buscar la impresora», «Imprimir una prueba» y marcar «Imprimir automáticamente cada pedido nuevo».
+En **Ajustes → Impresora de tickets**: «Buscar impresora» (mira a la vez en la red y por USB; si hay varias, se elige), «Imprimir una prueba» y marcar
+«Imprimir automáticamente cada pedido nuevo». Si la de siempre deja de contestar y hay otra, no se cambia sola: pregunta.
 
 **Por comprobar allí**, porque no se ha podido probar en su aparato ni con su impresora: que Epos Now no tenga bloqueada la instalación de
 aplicaciones (si lo está no se intenta saltar: se les pide que lo permitan, o se pone la app en una tablet Android aparte) y que la impresora

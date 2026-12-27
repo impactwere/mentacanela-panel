@@ -5,11 +5,12 @@ Pantalla para la barra (tablet, ordenador o el propio TPV) y para el móvil del 
 - **Se abre en las comandas**, sin pantalla de entrada en la demostración. En horizontal, el menú va a un lado y las comandas ocupan
   todo el alto; de pie, el menú va abajo. No hay cabecera: lo que falla (sin conexión, impresora) sale arriba solo cuando pasa.
 - **Comandas** en vivo por mesa, colgadas por orden de llegada, con los minutos que llevan (amarillo desde 5, rojo desde 10). Dos botones:
-  **Ticket** y **Listo**. «Listo» la pasa a la lista de Listos y se puede deshacer. Con «⋯» se ve el tique entero y se cobra antes o se anula.
+  **Ticket** y **Listo**. «Listo» la pasa a la lista de Listos y se puede deshacer. Tocando el tique (o «⋯») se ve entero y se cobra antes o se anula.
   Revisa cada pedido con la carta vigente cuando se hizo y avisa si el total no cuadra (y cuánto hay que cobrar).
-- **Listos**: lo que falta por cobrar y lo cobrado, con sus sumas. «Preparando» ya no existe como paso; si la base trae alguno, sale en Comandas.
+- **Listos**: lo que falta por cobrar y lo cobrado, con sus sumas. El número amarillo del menú son las mesas servidas que faltan por cobrar. «Preparando» ya no existe como paso; si la base trae alguno, sale en Comandas.
 - **Sonido**: apagado de salida. Se enciende en Ajustes → Esta pantalla, y se recuerda en ese aparato.
-- **Carta**: agotado y quitar/poner al momento; precios, nombres y productos nuevos con «Guardar cambios». Llega en vivo a la web.
+- **Carta**: arriba, un botón por apartado y el buscador, siempre a mano. Agotado, quitar/poner, añadir y borrar productos, al momento; los precios y
+  nombres que se cambian en la lista, con «Guardar cambios». Llega en vivo a la web.
   «Editar» en cada producto abre su ficha (foto, nombre, precio, descripción, los 14 alérgenos con iconos, agotado y visible) y
   la publica al guardar. Los iconos y las fotos (`img/iconos`, `img/fotos`) los copia `construir.py --panel` desde la web.
 - **Tomar nota**: el camarero apunta el pedido de quien no usa el móvil (toda la carta, buscador y «Lo de siempre») y llega a Comandas.
@@ -42,6 +43,7 @@ CHROME=<chrome.exe> node pruebas/raros.mjs                                      
 CHROME=<chrome.exe> node pruebas/caidas.mjs                                                             # servidor caído o que contesta mal, salir sin red, nada guardado en el aparato, dos personas cambiando la carta
 CHROME=<chrome.exe> node pruebas/aguante.mjs                                                            # red que falla la mitad de las veces, 1.000 pedidos, turno entero
 CHROME=<chrome.exe> node pruebas/hacker.mjs                                                             # carta y pedidos envenenados o destrozados, direcciones trucadas
+CHROME=<chrome.exe> node pruebas/camareros.mjs                                                          # camareros simulados con IA (Nemotron): 20 encargos y si los consiguen
 CHROME=<chrome.exe> node pruebas/mono.mjs                                                               # golpes al azar y exageraciones en la carta y el panel
 CHROME=<chrome.exe> node pruebas/nube-falsa.mjs                                                         # la demo pública con su nube fallando (interceptada: no toca la publicada)
 PGLITE=<carpeta> node pruebas/demo-sql.mjs                                                             # ataques al registro de la demo, en local

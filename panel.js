@@ -26,8 +26,10 @@
   /** Aviso corto. Con «accion» ([texto, qué hace]) lleva un botón, para deshacer lo que se acaba de tocar. */
   function toast(t, mal, accion) {
     const x = $('#toast'), b = x.lastElementChild; x.firstElementChild.textContent = t; x.classList.toggle('mal', !!mal); b.hidden = !accion; b.textContent = accion ? accion[0] : ''; b.onclick = accion ? () => { x.hidden = true; accion[1](); } : null;
-    x.hidden = false; bajaToast(); clearTimeout(tToast); tToast = setTimeout(() => { x.hidden = true; }, mal || accion ? 6000 : 3000);
+    x.hidden = false; bajaToast(); clearTimeout(tToast); tToast = setTimeout(() => { x.hidden = true; }, mal || accion ? 6000 : 4000);
   }
+  // Lo «recién llegado» se señala una vez: si la clase se queda, al volver a la pestaña la animación empieza otra vez y un pedido de hace 20 minutos parece nuevo.
+  document.addEventListener('animationend', (e) => { if (e.animationName === 'nuevo' || e.animationName === 'recien') e.target.closest('.recien')?.classList.remove('recien'); });
 
   // logotipo en línea (mismo origen) para que tome el color del sitio donde va
   fetch('img/logo.svg').then((r) => r.text()).then((svg) => {
@@ -398,6 +400,7 @@
   function pintaComandas(soloTiempos) {
     const vivos = [...pedidos.values()].filter((p) => p.estado !== 'cancelado'), haz = vivos.filter(porHacer).sort((a, b) => a.ts - b.ts), hechos = vivos.filter((p) => !porHacer(p)).sort((a, b) => b.ts - a.ts);
     const bur = $('#numNuevos'); bur.hidden = !haz.length; bur.textContent = haz.length; $('#nNuevo').textContent = haz.length; $('#nServ').textContent = hechos.length;
+    const deben = hechos.filter(debe).length, bc = $('#numCobrar'); bc.hidden = !deben; if (bc.firstChild?.data !== String(deben)) bc.replaceChildren(String(deben), el('span', 'sr', ' por cobrar')); // servidas y sin pagar: para no olvidarlas en la otra pestaña
     document.title = `${haz.length ? `(${haz.length}) ` : ''}Comandas · MentaCanela`;
     if (soloTiempos) { for (const p of haz) if (p.nodo) ponEspera($('.com-hora', p.nodo), p); return; }
     cuelga(haz); pintaListos(hechos); $('#sinPedidos').hidden = haz.length > 0; $('#sinListos').hidden = hechos.length > 0;
@@ -476,7 +479,8 @@
   function tarjeta(p) {
     const haz = porHacer(p), a = el('article', `comanda${haz ? '' : ' fila'}`); a.dataset.estado = haz ? 'nuevo' : 'servido'; a.dataset.id = p.id;
     if (p.recien) { a.classList.add('recien'); p.recien = false; }
-    const mas = el('button', 'com-mas'); mas.type = 'button'; mas.append(icono('mas')); mas.setAttribute('aria-label', `Ver el pedido ${p.codigo || ''} entero, anularlo o cobrarlo`); mas.addEventListener('click', () => abreComanda(p));
+    const mas = el('button', 'com-mas'); mas.type = 'button'; mas.append(icono('mas')); mas.setAttribute('aria-label', `Ver el pedido ${p.codigo || ''} entero, ${haz ? 'anularlo o cobrarlo' : 'o devolverlo a comandas'}`); mas.addEventListener('click', () => abreComanda(p));
+    a.addEventListener('click', (e) => { if (!e.target.closest('button') && Date.now() - ultimoToque > 450) abreComanda(p); }); // tocar el tique también lo abre
     const cab = el('div', 'com-cab'), mesa = el('span', 'com-mesa', mesaTxt(p.mesa)), dato = el('span', 'com-dato'); dato.append(el('span', 'com-cod', `#${p.codigo || '—'}`), ` · ${hora(p.ts)}`);
     const pie = el('div', 'com-pie'); pie.append(el('span', 'com-total', MC.euros(importe(p)))); if (haz || !debe(p)) pie.append(pagoDe(p)); if (p.rev.lineas.some((l) => l.alcohol) || p.alcohol) pie.append(el('span', 'pago alcohol', '+18'));
     if (!haz) { // ya ha salido: una fila, con lo justo para cobrar
@@ -501,14 +505,14 @@
     else {
       const an = el('button', 'btn btn-peligro', 'Anular el pedido'); an.type = 'button'; v.push(an);
       an.addEventListener('click', () => { // no se puede deshacer: pregunta antes
-        di(`¿Anular este pedido? Avisa a la mesa: el cliente no lo ve en su móvil.${p.pago === 'movil' && p.pagado && !p.pagoDemo ? ` Ya está pagado: hay que devolver ${MC.euros(p.total)} desde el banco.` : ''}`);
+        di(`¿Anular este pedido? Díselo a la mesa: a su móvil no le llega ningún aviso.${p.pago === 'movil' && p.pagado && !p.pagoDemo ? ` Ya está pagado: hay que devolver ${MC.euros(p.total)} desde el banco.` : ''}`);
         const no = el('button', 'btn btn-2', 'No, dejarlo'); no.type = 'button'; no.addEventListener('click', () => abreComanda(p));
-        z.replaceChildren(boton('Sí, anular', 'btn-mal', () => cierra(async () => { await cambia(p, 'cancelado'); pintaDevolver(); })), no);
+        z.replaceChildren(boton('Sí, anular', 'btn-mal', () => cierra(async () => { await cambia(p, 'cancelado'); pintaDevolver(); toast(`Pedido de la ${mesaTxt(p.mesa).toLowerCase()} anulado`); })), no);
       });
     }
     z.replaceChildren(...v, cerrar()); if (!d.open) d.showModal(); d.scrollTop = 0;
   }
-  for (const d of $$('dialog')) d.addEventListener('click', (e) => { if (e.target === d && d.id === 'dlgComanda') d.close(); }); // tocar fuera la cierra
+  for (const d of $$('dialog')) d.addEventListener('click', (e) => { if ((e.target === d && d.id === 'dlgComanda') || e.target.closest('[data-cierra]')) d.close(''); }); // tocar fuera cierra la comanda. «Cancelar» no es un botón de enviar: la tecla Intro lo pulsaba a él y se perdía lo escrito
   // ================================================================ pagos con el móvil: lo que hay que devolver y si se está ofreciendo
   /** El banco cobró y el pedido no se va a servir (anulado, pagado dos veces…). Se queda a la vista hasta que alguien lo devuelva desde el banco. */
   async function pintaDevolver() {
@@ -540,10 +544,10 @@
     $$('.carril [data-pestana]').forEach((x) => { if (x.dataset.pestana === en) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
     for (const k of ['comandas', 'listos', 'nota', 'carta', 'movil', 'mesas', 'ajustes']) $(`#p-${k}`).hidden = k !== t;
     $('#toast').hidden = true;
-    if (t === 'nota') pintaNota();
+    if (t === 'nota') pintaNota(); if (t === 'carta') marcaSeccion();
     if (t === 'mesas') pintaQRs();
     if (t === 'movil') pintaProbar();
-    if (t === 'ajustes') pintaAparato();
+    if (t === 'ajustes') { pintaAparato(); if (window.MCApp && aparato.via === 'red' && !buscando) T.recuerda('red', aparato).catch(() => {}); } // lo que diga de la impresora, que sea de ahora
     $(`#p-${t}`).scrollTop = 0;
   }));
 
@@ -640,6 +644,8 @@
   document.addEventListener('wheel', (e) => { const a = document.activeElement; if (a && a.type === 'number' && a === e.target) a.blur(); }, { passive: true, capture: true });
   window.addEventListener('beforeunload', (e) => { if (sucio) { e.preventDefault(); e.returnValue = ''; } });
 
+  /** «2,40», «2.40» y «2,40 €» son lo mismo. Con un campo de número, en una tablet que no esté en español la coma se perdía y quedaba 240. */
+  const leePrecio = (t) => { const s = String(t).replace(/[\s€]/g, '').replace(',', '.'); return /^(\d+(\.\d*)?|\.\d+)$/.test(s) ? Number(s) : NaN; }, precioTxt = (v) => Number(v).toFixed(2).replace('.', ',');
   const precioVale = (v) => v >= 0.05 && v <= 500; // por debajo se redondea a 0 y la carta entera dejaba de valer
   function pintaCarta() {
     const c = $('#cartaEditor'); c.innerHTML = '';
@@ -652,8 +658,19 @@
       for (const p of s.platos) filas.append(filaPlato(p));
       sec.append(filas); c.append(sec);
     }
-    filtraCarta();
+    $('#cartaSecs').replaceChildren(...borrador.secciones.map((s) => { const b = el('button', '', s.nombre); b.type = 'button'; b.dataset.sec = s.id; b.addEventListener('click', () => vaASeccion(s.id)); return b; }));
+    filtraCarta(); marcaSeccion();
   }
+  /** Los apartados de arriba: saltan a su sitio, y queda marcado el que se está viendo. */
+  function vaASeccion(id) {
+    if ($('#buscaCarta').value) { $('#buscaCarta').value = ''; filtraCarta(); }
+    $(`.sec-ed[data-sec="${id}"]`).scrollIntoView({ block: 'start' }); saltado = Date.now(); marcaSeccion(id);
+  }
+  function marcaSeccion(id) {
+    const z = $('#p-carta'), tope = z.getBoundingClientRect().top + 130, v = $$('.sec-ed', z).filter((s) => !s.hidden), s = id ? { dataset: { sec: id } } : v.filter((x) => x.getBoundingClientRect().top <= tope).pop() || v[0], c = $('#cartaSecs');
+    for (const b of c.children) { const si = !!s && b.dataset.sec === s.dataset.sec; if (si === (b.getAttribute('aria-current') === 'true')) continue; if (si) { b.setAttribute('aria-current', 'true'); c.scrollLeft = b.offsetLeft - (c.clientWidth - b.offsetWidth) / 2; } else b.removeAttribute('aria-current'); }
+  }
+  let mirando = 0, saltado = 0; $('#p-carta').addEventListener('scroll', () => { if (!mirando) mirando = setTimeout(() => { mirando = 0; if (Date.now() - saltado > 400) marcaSeccion(); }, 120); }, { passive: true });
   function filaPlato(p) {
     const g = busca(guardada, p.id);
     const f = el('div', 'fila-ed'); f.dataset.id = p.id;
@@ -671,13 +688,12 @@
     const PL = window.MCPlantillas; const als = (p.alergenos || []).filter((a) => PL && PL.NOMBRE_AL[a]);
     if (als.length) { const s = el('span', 'fe-alergs'); s.setAttribute('aria-label', `Alérgenos: ${als.map((a) => PL.NOMBRE_AL[a]).join(', ')}`); als.forEach((a) => { const i = el('img'); i.src = PL.icoAl(a); i.alt = ''; i.title = PL.NOMBRE_AL[a]; i.width = 18; i.height = 18; s.append(i); }); n.append(s); }
     const pr = el('div', 'fe-precio');
-    const inP = el('input'); inP.type = 'number'; inP.step = '0.05'; inP.min = '0.05'; inP.max = '500'; inP.inputMode = 'decimal'; inP.value = Number(p.precio).toFixed(2); inP.setAttribute('aria-label', `Precio de ${p.nombre} en euros`);
-    inP.addEventListener('input', () => { const v = Number(inP.value.replace(',', '.')); if (precioVale(v)) { vivo().precio = MC.redondea(v); marcaSucio(true); f.classList.add('cambiado'); inP.removeAttribute('aria-invalid'); } else { inP.setAttribute('aria-invalid', 'true'); marcaSucio(true); } });
+    const inP = el('input'); inP.type = 'text'; inP.inputMode = 'decimal'; inP.maxLength = 9; inP.autocomplete = 'off'; inP.value = precioTxt(p.precio); inP.setAttribute('aria-label', `Precio de ${p.nombre} en euros`);
+    inP.addEventListener('input', () => { const v = leePrecio(inP.value); if (precioVale(v)) { vivo().precio = MC.redondea(v); marcaSucio(true); f.classList.add('cambiado'); inP.removeAttribute('aria-invalid'); } else { inP.setAttribute('aria-invalid', 'true'); marcaSucio(true); } });
     pr.append(inP, el('span', '', '€'));
     // se guarda al momento; si no se puede, el interruptor vuelve a como estaba (la pantalla no dice «agotado» si la carta no lo sabe)
     const cambiaYa = async (campo, v, cls, txt) => {
       const pon = (x) => { for (const C of [borrador, guardada]) { const q = busca(C, p.id); if (q) q[campo] = x; } p[campo] = x; f.classList.toggle(cls, x); };
-      if (!busca(guardada, p.id)) { pon(v); marcaSucio(true); toast('Producto nuevo: pulsa «Guardar cambios» para publicarlo.'); return true; }
       const antes = !!p[campo]; pon(v); const ok = await publica(txt); if (!ok) pon(antes); return ok;
     };
     const ag = interruptor('Agotado', !!p.agotado, true, (v) => cambiaYa('agotado', v, 'es-agotado', `${p.nombre} ${v ? 'agotado' : 'disponible otra vez'}`));
@@ -687,7 +703,11 @@
     f.append(n, pr, ag, vi, ed);
     if (/^n-/.test(p.id)) {
       const q = el('button', 'btn btn-peq btn-peligro', 'Borrar'); q.type = 'button';
-      q.addEventListener('click', () => { if (!confirm(`¿Borrar «${p.nombre}» de la carta?`)) return; for (const s of borrador.secciones) s.platos = s.platos.filter((x) => x.id !== p.id); marcaSucio(true); pintaCarta(); });
+      q.addEventListener('click', async () => {
+        if (!confirm(`¿Borrar «${p.nombre}» de la carta?`)) return; const donde = [borrador, guardada].map((C) => C.secciones.map((s) => s.platos)); q.disabled = true;
+        for (const C of [borrador, guardada]) for (const s of C.secciones) s.platos = s.platos.filter((x) => x.id !== p.id);
+        if (!(await publica(`«${p.nombre}» borrado`))) [borrador, guardada].forEach((C, i) => C.secciones.forEach((s, k) => { if (donde[i][k].some((x) => x.id === p.id) && !s.platos.some((x) => x.id === p.id)) s.platos.push(donde[i][k].find((x) => x.id === p.id)); })); pintaCarta();
+      });
       f.append(q);
     }
     return f;
@@ -710,7 +730,7 @@
     const p = busca(borrador, id); if (!p) return; idEditar = id;
     const s = borrador.secciones.find((x) => x.platos.includes(p));
     $('#e-sec').textContent = s ? s.nombre : '';
-    $('#e-nombre').value = p.nombre; $('#e-precio').value = Number(p.precio).toFixed(2); $('#e-desc').value = p.desc || '';
+    $('#e-nombre').value = p.nombre; $('#e-precio').value = precioTxt(p.precio); $('#e-desc').value = p.desc || '';
     $('#e-agotado').checked = !!p.agotado; $('#e-visible').checked = !p.oculto; $('#m-editar').textContent = '';
     const fo = $('#e-foto'); if (p.foto) { fo.src = `img/fotos/${encodeURIComponent(p.foto)}.webp`; fo.hidden = false; fo.onerror = () => { fo.hidden = true; }; } else fo.hidden = true;
     const op = $('#e-opciones'); const gs = p.grupos || [];
@@ -725,14 +745,13 @@
   }
   $('#b-editarOk').addEventListener('click', async (e) => {
     e.preventDefault();
-    const nombre = $('#e-nombre').value.trim(), precio = Number($('#e-precio').value.replace(',', '.')), desc = $('#e-desc').value.trim();
+    const nombre = $('#e-nombre').value.trim(), precio = leePrecio($('#e-precio').value), desc = $('#e-desc').value.trim();
     if (!nombre) { $('#m-editar').textContent = 'Escribe el nombre.'; return; }
     if (!precioVale(precio)) { $('#m-editar').textContent = 'El precio tiene que estar entre 0,05 y 500 €.'; return; }
     { const g = busca(guardada, idEditar); if (g && saltoPrecio(Number(g.precio), precio) && !preguntaPrecios([[nombre, g.precio, precio]])) return; }
     const cambios = { nombre, precio: MC.redondea(precio), desc, alergenos: $$('#e-alerg input:checked').map((i) => i.value), agotado: $('#e-agotado').checked, oculto: !$('#e-visible').checked };
     const antes = [borrador, guardada].map((C) => { const p = busca(C, idEditar); return p && copia(p); });
     [borrador, guardada].forEach((C) => { const p = busca(C, idEditar); if (p) Object.assign(p, copia(cambios)); });
-    if (!busca(guardada, idEditar)) { marcaSucio(true); $('#dlgEditar').close('ok'); pintaCarta(); toast('Producto nuevo: pulsa «Guardar cambios» para publicarlo.'); return; }
     $('#b-editarOk').disabled = true;
     const ok = await publica(`${nombre} actualizado`);
     $('#b-editarOk').disabled = false;
@@ -741,22 +760,21 @@
   });
 
   // producto nuevo
-  let secNuevo = null;
   function abreNuevo(sid) {
-    secNuevo = sid; const s = borrador.secciones.find((x) => x.id === sid);
-    $('#nuevoSec').textContent = `Se añade a «${s.nombre}». Sin foto ni opciones: para eso, pide a ImpactWere que lo ajuste en la ficha.`;
+    $('#n-sec').replaceChildren(...borrador.secciones.map((s) => { const o = el('option', '', s.nombre); o.value = s.id; return o; })); $('#n-sec').value = sid;
     $('#n-nombre').value = ''; $('#n-precio').value = ''; $('#n-desc').value = ''; $('#m-nuevo').textContent = '';
     $('#dlgNuevo').showModal(); $('#n-nombre').focus();
   }
-  $('#b-nuevoOk').addEventListener('click', (e) => {
-    const nombre = $('#n-nombre').value.trim(), precio = Number($('#n-precio').value.replace(',', '.')), desc = $('#n-desc').value.trim();
-    if (!nombre) { e.preventDefault(); $('#m-nuevo').textContent = 'Escribe el nombre.'; return; }
-    if (!precioVale(precio)) { e.preventDefault(); $('#m-nuevo').textContent = 'El precio tiene que estar entre 0,05 y 500 €.'; return; }
+  $('#b-nuevoOk').addEventListener('click', async (e) => { // se publica al añadirlo, como al editar
+    e.preventDefault(); const b = $('#b-nuevoOk'), nombre = $('#n-nombre').value.trim(), precio = leePrecio($('#n-precio').value), desc = $('#n-desc').value.trim(), sid = $('#n-sec').value;
+    if (!nombre) { $('#m-nuevo').textContent = 'Escribe el nombre.'; return; }
+    if (!precioVale(precio)) { $('#m-nuevo').textContent = 'El precio tiene que estar entre 0,05 y 500 €.'; return; }
     const id = `n-${MC.norm(nombre).replace(/ /g, '-').slice(0, 30)}-${Date.now().toString(36).slice(-4)}`.replace(/-+/g, '-');
-    const s = borrador.secciones.find((x) => x.id === secNuevo);
-    s.platos.push({ id, nombre, precio: MC.redondea(precio), desc, etiquetas: [], agotado: false, oculto: false, claves: [] });
-    marcaSucio(true); pintaCarta();
-    setTimeout(() => { const f = $(`.fila-ed[data-id="${id}"] .fe-nombre textarea`); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } }, 50);
+    const x = { id, nombre, precio: MC.redondea(precio), desc, etiquetas: [], agotado: false, oculto: false, claves: [] };
+    for (const C of [borrador, guardada]) C.secciones.find((s) => s.id === sid).platos.push(copia(x));
+    b.disabled = true; const ok = await publica(`«${nombre}» ya está en la carta`); b.disabled = false;
+    if (!ok) { for (const C of [borrador, guardada]) for (const s of C.secciones) s.platos = s.platos.filter((y) => y.id !== id); $('#m-nuevo').textContent = 'No se ha guardado. Revisa la conexión y prueba otra vez.'; return; }
+    $('#dlgNuevo').close('ok'); pintaCarta(); const f = $(`.fila-ed[data-id="${id}"]`); if (f) { f.hidden = false; f.classList.add('recien'); f.scrollIntoView({ block: 'center' }); }
   });
 
   // ================================================================ ajustes
@@ -869,8 +887,8 @@
   tactilGrande.addEventListener('change', ponTam); ponTam();
   const directa = () => ['bluetooth', 'serie', 'red', 'usb'].includes(aparato.via);
   const VIAS = {
-    red: ['Impresora con cable de red', 'Enchufa la impresora al router con su cable de red y pulsa «Buscar la impresora». Es la forma que no estorba a la caja: las dos pueden usarla.'],
-    usb: ['Impresora por USB', 'Conéctala con el cable USB a este aparato y acepta cuando pregunte. Si la caja también la usa por USB, mejor por cable de red.'],
+    red: ['Por cable de red', ''], // estas dos son de la app: las busca ella
+    usb: ['Por cable USB', ''],
     rawbt: ['App RawBT (Bluetooth, wifi o USB)', 'Instala la app gratuita «RawBT» de Google Play, empareja la impresora en ella y listo: al pulsar «Imprimir», el ticket sale por RawBT.'],
     bluetooth: ['Bluetooth directo, sin instalar nada', 'Solo para impresoras Bluetooth de bajo consumo (BLE). Al recargar el panel hay que volver a conectarla.'],
     serie: ['Impresora emparejada con este ordenador', 'Empareja antes la impresora en el Bluetooth del ordenador, o conéctala por USB si se instala como puerto COM.'],
@@ -924,10 +942,14 @@
   function pintaAparato() {
     const s = $('#apVia'); if (!s.options.length) for (const v of T.vias()) { const o = el('option', '', VIAS[v][0]); o.value = v; s.append(o); }
     s.value = aparato.via; $('#apTam').value = aparato.tam; $('#apAncho').value = aparato.ancho; $('#apAuto').checked = aparato.auto; $('#apSinTildes').checked = !aparato.tildes; $('#apSonido').checked = aparato.sonido;
-    $('#apAyuda').textContent = VIAS[aparato.via][1]; const d = directa(), si = T.conectada(aparato.via);
-    $('#apAutoL').hidden = $('#apConecta').hidden = !d; $('#apTildesL').hidden = aparato.via === 'sistema'; $('#apConecta').textContent = aparato.via === 'red' ? 'Buscar la impresora' : si ? 'Cambiar de impresora' : 'Conectar la impresora';
-    $('#apIpL').hidden = aparato.via !== 'red'; if (document.activeElement !== $('#apIp')) $('#apIp').value = aparato.ip; if (aparato.via !== 'red') $('#apHalladas').replaceChildren();
-    if (si) sinHallar = ''; $('#apEstado').textContent = d ? (si ? 'Impresora conectada.' : sinHallar || 'Impresora sin conectar.') : ''; $('#apEstado').hidden = !d; $('#b-impresora').hidden = $('#impresoraAviso').hidden = !(d && aparato.auto && !si) || !$('#ticketAviso').hidden; $('#apEstado').dataset.ok = si ? 'si' : 'no'; if (sinHallar) $('#apMas').open = true;
+    const d = directa(), si = d && T.conectada(aparato.via), app = !!window.MCApp, hay = T.elegida(aparato.via, aparato), b = $('#apConecta'); if (si) sinHallar = '';
+    $('#apAutoL').hidden = !d; $('#apTildesL').hidden = aparato.via === 'sistema'; $('#apIpL').hidden = aparato.via !== 'red'; if (document.activeElement !== $('#apIp')) $('#apIp').value = aparato.ip;
+    b.hidden = !app && !d; b.disabled = buscando; b.textContent = buscando ? 'Buscando…' : app ? (si ? 'Buscar otra' : 'Buscar impresora') : si ? 'Cambiar de impresora' : 'Conectar la impresora'; $('#apPrueba').hidden = app && d && !hay;
+    b.classList.toggle('btn-2', si); $('#apPrueba').classList.toggle('btn-2', !si || !d); // el botón lleno es el siguiente paso: primero buscarla y, ya conectada, probarla
+    const otra = !hay || !halladas.some(esta), k = halladas.length, dice = buscando ? 'Buscando en la red del local y por USB…' : !d ? '' : si ? 'Impresora conectada.' : sinHallar ? sinHallar : k && otra ? (k > 1 ? `Hay ${k} impresoras: elige la de la barra.` : `La de siempre${aparato.via === 'red' ? ` (${aparato.ip})` : ''} no contesta, pero hay esta otra:`) : !app ? 'Impresora sin conectar.' : hay ? T.fallo() || 'La impresora no contesta.' : 'Todavía no hay impresora.';
+    const e = $('#apEstado'); if (e.textContent !== dice) e.textContent = dice; e.hidden = !dice; e.dataset.ok = buscando ? '' : si ? 'si' : 'no'; if (sinHallar) $('#apMas').open = true;
+    $('#apAyuda').textContent = !app || !d ? VIAS[aparato.via][1] : hay ? dondeEsta({ via: aparato.via, ip: aparato.ip }).join(' · ') : 'Enciéndela y conéctala al router con su cable de red, o a este aparato por USB. Después, pulsa «Buscar impresora».'; $('#apAyuda').hidden = !$('#apAyuda').textContent || buscando || (app && d && !!k && otra);
+    pintaHalladas(); $('#b-impresora').hidden = $('#impresoraAviso').hidden = !(d && aparato.auto && !si) || !$('#ticketAviso').hidden;
     const v = navigator.userAgent.match(/(Android [\d.]+|Windows NT [\d.]+|Mac OS X [\d_]+|iPhone OS [\d_]+)/), n = navigator.userAgent.match(/(Edg|Chrome|Firefox|Version)\/(\d+)/);
     $('#apDatos').textContent = `Pantalla de ${innerWidth} × ${innerHeight} (densidad ${devicePixelRatio}), ${matchMedia('(pointer: coarse)').matches ? 'táctil' : 'con ratón'}. ${v ? v[1].replace(/_/g, '.') : 'Sistema desconocido'}, ${n ? `${n[1]} ${n[2]}` : 'navegador desconocido'}${/; wv\)/.test(navigator.userAgent) ? ' dentro de otra app' : ''}. Puede imprimir por: ${T.vias().join(', ')}.`;
   }
@@ -941,25 +963,48 @@
     if (!ip) return `Se ha buscado en la red de este aparato (${cual}). Para saber la dirección de la impresora: apágala, mantén pulsado el botón «Feed» y enciéndela; la imprime en una hoja. Si pone 192.168.1.123, no está conectada al router.`;
     return mias.some((r) => Math.floor(num(r.yo) / r.t) === Math.floor(num(ip) / r.t)) ? '' : `Esa dirección no es de la red de este aparato (${cual}): los dos tienen que estar en el mismo router.`;
   }
-  /** Con cable de red: la busca en la red del local. Si hay una, es esa; si hay varias, se elige en los ajustes. */
-  async function buscaImpresora() {
-    const b = $('#apConecta'); b.disabled = true; b.textContent = 'Buscando…'; sinHallar = ''; $('#apHalladas').replaceChildren(); let v; try { v = (await T.busca()).red; if (!v.length && aparato.ip) v = await T.conectar('red', aparato).then(() => [aparato.ip], () => []); } finally { b.disabled = false; } // la dirección que ya tiene vale aunque la búsqueda no la vea
-    if (!v.length) { sinHallar = await pista(''); throw new Error('No se ha encontrado ninguna impresora en la red. Mira que esté encendida, con el cable de red puesto y en el mismo router que este aparato.'); }
-    if (v.length === 1) { aparato.ip = v[0]; guardaAparato(); return true; }
-    $('#apHalladas').replaceChildren(...v.map((ip) => { const x = el('button', 'btn btn-peq btn-2', ip); x.type = 'button'; x.addEventListener('click', () => ponIp(ip)); return x; }));
-    $('[data-pestana=ajustes]').click(); toast('Hay varias impresoras: elige la de la barra e imprime una prueba.', true); return false;
+  // La app busca a la vez en la red del local y por USB: nadie tiene que saber cómo está conectada la impresora
+  let buscando = false, halladas = [];
+  const esta = (x) => x.via === aparato.via && (x.via !== 'red' || x.ip === aparato.ip), dondeEsta = (x) => (x.via === 'usb' ? ['Por cable USB', x.nombre] : ['Por cable de red', x.ip]).filter(Boolean);
+  function pintaHalladas() { // solo si hay algo que elegir
+    const z = $('#apHalladas'); z.hidden = buscando || !halladas.length || (halladas.length === 1 && esta(halladas[0]));
+    z.replaceChildren(...halladas.map((x) => {
+      const li = el('li'), t = el('span', 'ap-cual'), [como, cual] = dondeEsta(x); t.append(el('b', '', como)); if (cual) t.append(el('small', '', cual)); li.append(icono(x.via), t);
+      if (esta(x)) li.append(el('span', 'ap-uso', 'En uso')); else { const b = el('button', 'btn btn-peq btn-2', 'Usar esta'); b.type = 'button'; b.setAttribute('aria-label', `Usar la impresora ${[como, cual].filter(Boolean).join(' ').toLowerCase()}`); b.addEventListener('click', () => usa(x)); li.append(b); }
+      return li;
+    }));
   }
-  async function ponIp(ip) { aparato.ip = ip; guardaAparato(); $('#apIp').value = ip; try { await T.conectar('red', aparato); toast('Impresora conectada'); vacia(); } catch (e) { sinHallar = await pista(ip); toast(sinHallar || motivoImpresora(e), true); } pintaAparato(); }
+  const eligeEsta = (x) => { aparato.via = elegida = x.via; if (x.ip) aparato.ip = x.ip; guardaAparato(); };
+  /** Se queda con esa impresora y mira si contesta. */
+  async function usa(x) {
+    eligeEsta(x); sinHallar = ''; try { await T.conectar(x.via, aparato); toast(halladas.length > 1 ? 'Impresora conectada. Imprime una prueba para ver si es la de la barra.' : 'Impresora conectada'); vacia(); }
+    catch (e) { sinHallar = x.via === 'red' ? await pista(x.ip) : ''; toast(sinHallar || motivoImpresora(e), true); } pintaAparato();
+  }
+  /** Si solo hay una, es esa. Si hay varias, o la de siempre no está y hay otra, elige una persona: el ticket no puede salir por la que no es. */
+  let unaBusqueda = null; const buscaImpresora = () => unaBusqueda || (unaBusqueda = busca1().finally(() => { unaBusqueda = null; })); // dos «Ticket» seguidos esperan a la misma
+  async function busca1() {
+    const iba = T.conectada(aparato.via); buscando = true; sinHallar = ''; halladas = []; pintaAparato();
+    try {
+      const v = await T.busca(), a = [...v.usb.slice(0, 1).map((nombre) => ({ via: 'usb', nombre })), ...v.red.map((ip) => ({ via: 'red', ip }))];
+      if (aparato.ip && !v.red.includes(aparato.ip) && (!a.length || (iba && aparato.via === 'red')) && await T.conectar('red', aparato).then(() => true, () => false)) a.push({ via: 'red', ip: aparato.ip }); // la dirección que ya tiene vale aunque la búsqueda no la vea
+      halladas = a;
+    } finally { buscando = false; }
+    if (!halladas.length) { sinHallar = await pista(''); throw new Error('No se ha encontrado ninguna impresora. Mira que esté encendida y con su cable puesto: al mismo router que este aparato, o a este aparato por USB.'); }
+    const hay = T.elegida(aparato.via, aparato) && directa(); if (hay && halladas.some(esta)) return true;
+    if (halladas.length === 1 && !hay) { eligeEsta(halladas[0]); return true; }
+    pintaAparato(); if ($('#p-ajustes').hidden) $('[data-pestana=ajustes]').click(); toast(halladas.length > 1 ? 'Hay varias impresoras: elige la de la barra e imprime una prueba.' : 'La impresora de siempre no contesta, pero se ha encontrado otra. Si es la de la barra, pulsa «Usar esta».', true); return false;
+  }
+  const ponIp = (ip) => { halladas = []; return usa({ via: 'red', ip }); };
   $('#apIp').addEventListener('change', (e) => { const v = e.target.value.trim().replace(/,/g, '.'); if (!v) { aparato.ip = ''; guardaAparato(); pintaAparato(); } else if (/^(10|172|192)(\.\d{1,3}){3}$/.test(v)) ponIp(v); else toast('Esa dirección no es de la red del local. Suele empezar por 192.168.', true); });
   /** Conecta la impresora. Con «callado» devuelve el motivo si no se puede, en vez de avisar. */
   async function conectaImpresora(callado) {
-    let no = ''; try { if (aparato.via === 'red' && !(await buscaImpresora())) { pintaAparato(); return ''; } await T.conectar(aparato.via, aparato); toast('Impresora conectada'); if (pendientes.size) vacia(); }
+    let no = ''; try { if (window.MCApp && !(await buscaImpresora())) return ''; await T.conectar(aparato.via, aparato); toast(halladas.length > 1 ? `Impresora conectada. Se han encontrado ${halladas.length}: abajo puedes cambiar.` : 'Impresora conectada'); if (pendientes.size) vacia(); }
     catch (e) { if (!e || !['NotFoundError', 'AbortError'].includes(e.name)) { no = motivoImpresora(e); if (callado !== true) toast(`No se ha podido conectar. ${no}`, true); } }
     pintaAparato(); return no;
   }
   $('#apTam').addEventListener('change', (e) => { aparato.tam = e.target.value; guardaAparato(); ponTam(); });
   $('#apVia').addEventListener('change', (e) => {
-    aparato.via = elegida = e.target.value; guardaAparato(); pintaAparato(); if (!pendientes.size) return;
+    aparato.via = elegida = e.target.value; halladas = []; sinHallar = ''; guardaAparato(); pintaAparato(); if (!pendientes.size) return;
     if (directa()) { vacia(); return; } // salen por la nueva
     toast(`${pendientes.size === 1 ? 'Queda 1 ticket' : `Quedan ${pendientes.size} tickets`} sin imprimir: pulsa «Ticket» en su comanda.`, true); pendientes.clear(); pintaPendientes(); // por esta vía hay que darle a cada uno
   });
@@ -968,6 +1013,7 @@
   $('#apSinTildes').addEventListener('change', (e) => { aparato.tildes = !e.target.checked; guardaAparato(); });
   $('#apConecta').addEventListener('click', conectaImpresora); $('#b-impresora').addEventListener('click', conectaImpresora);
   $('#apSonido').addEventListener('change', (e) => { aparato.sonido = e.target.checked; guardaAparato(); despiertaAudio(); suena('pedido'); });
+  if (window.MCApp) $('#apMas').firstElementChild.after($('#apViaL')); // lo encuentra el buscador: a mano, solo si algo falla
   // Cómo se coloca la pantalla lo guarda la app (desde la 1.4): en un navegador lo decide el aparato
   if (window.MCApp) window.MCApp.pide('datos').then((v) => { if (v && v.giro) { $('#apGiro').value = v.giro; $('#apGiroL').hidden = false; } }).catch(() => {});
   $('#apGiro').addEventListener('change', (e) => { window.MCApp.pide('giro', { modo: e.target.value }).catch(() => {}); });

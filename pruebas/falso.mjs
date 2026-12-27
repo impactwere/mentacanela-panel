@@ -69,7 +69,8 @@ export function servidor() { // cada escenario tiene el suyo: así van a la vez 
   });
   return new Promise((r) => srv.listen(0, '127.0.0.1', () => { E.api = `http://127.0.0.1:${srv.address().port}`; E.srv = srv; r(E); }));
 }
-export const nav = await requiere('puppeteer-core').launch({ executablePath: process.env.CHROME, headless: true, args: ['--no-sandbox', '--lang=es-ES'] });
+export const navegador = (idioma) => requiere('puppeteer-core').launch({ executablePath: process.env.CHROME, headless: true, args: ['--no-sandbox', `--lang=${idioma}`] });
+export const nav = await navegador('es-ES');
 export async function abre(E, url, { ancho = 390, rapido = 1 } = {}) {
   const p = await (await nav.createBrowserContext()).newPage(); p.setDefaultTimeout(8000); p.setDefaultNavigationTimeout(45000); p.errores = []; p.dicho = []; p.fuera = [];
   await p.setBypassCSP(true); await p.setViewport({ width: ancho, height: 844 }); await p.setRequestInterception(true);

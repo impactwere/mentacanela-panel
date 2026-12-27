@@ -77,8 +77,10 @@ try {
   const primera = await pan.$eval('#l-nuevo .comanda', (e) => e.dataset.id), toast = () => pan.$eval('#toast', (e) => (e.hidden ? '' : e.textContent));
   await pan.click('#l-nuevo .com-listo'); await espera(700);
   ok((await texto(pan, '#nServ')) === '1' && (await texto(pan, '#nNuevo')) === '1' && !(await pan.$(`#l-nuevo [data-id="${primera}"]`)), '«Listo» la descuelga y pasa a «Listos»');
+  const cobrar = () => pan.evaluate(() => { const b = document.querySelector('#numCobrar'); return !b || b.hidden ? '' : b.textContent; });
+  ok(await cobrar() === '1 por cobrar', 'el menú dice cuántas mesas de «Listos» faltan por cobrar', await cobrar());
   ok(/Mesa 2, listo/.test(await toast()), 'y lo dice, con «Deshacer»', await toast()); await pan.click('#toast button'); await espera(400);
-  ok((await texto(pan, '#nServ')) === '0' && await pan.$(`#l-nuevo [data-id="${primera}"]`), '«Deshacer» la vuelve a colgar'); await espera(400);
+  ok((await texto(pan, '#nServ')) === '0' && await pan.$(`#l-nuevo [data-id="${primera}"]`), '«Deshacer» la vuelve a colgar'); ok(await cobrar() === '', 'y deja de contar por cobrar', await cobrar()); await espera(400);
   await pan.click(`#l-nuevo [data-id="${primera}"] .com-listo`); await espera(700);
   await cli.bringToFront();
   await cli.click('#btnPedido'); await espera(500);
@@ -90,7 +92,7 @@ try {
   const bCobro = await pan.$$eval('#l-servido .com-acciones .btn', (bs) => bs.map((b) => b.textContent));
   ok(bCobro.includes('Cobrar'), 'ofrece «Cobrar»');
   await pan.click('#l-servido .com-acciones .btn:not(.com-ticket)'); await espera(500);
-  ok((await texto(pan, '#l-servido .comanda')).includes('Cobrado') && /^Cobrados5,00/.test(await texto(pan, '#l-servido h2')), 'queda cobrado', await texto(pan, '#l-servido h2'));
+  ok((await texto(pan, '#l-servido .comanda')).includes('Cobrado') && /^Cobrados5,00/.test(await texto(pan, '#l-servido h2')), 'queda cobrado', await texto(pan, '#l-servido h2')); ok(await cobrar() === '', 'cobrada, el menú ya no la cuenta', await cobrar());
 
   // sin avisos de mesa (se quitaron)
   ok(!(await pan.$('#avisos')) && !(await cli.$('[data-aviso]')), 'ni la carta tiene botones de camarero/cuenta ni el panel zona de avisos');
@@ -125,8 +127,7 @@ try {
 
   // producto nuevo
   await pan.click('.sec-ed[data-sec="dulces"] .sec-ed-cab .btn'); await espera(300);
-  await pan.type('#n-nombre', 'Tarta de queso'); await pan.type('#n-precio', '5'); await pan.click('#b-nuevoOk'); await espera(300);
-  await pan.click('#b-guardar'); await espera(700);
+  await pan.type('#n-nombre', 'Tarta de queso'); await pan.type('#n-precio', '5'); await pan.click('#b-nuevoOk'); await espera(900); // se publica al añadirlo
   ok(/Tarta de queso/.test(await texto(cli, '#s-dulces')), 'un producto nuevo aparece en la carta del cliente');
 
   // ficha de edición: descripción y alérgenos llegan a la carta del cliente

@@ -64,7 +64,7 @@ input:focus, select:focus { border-color: var(--menta); outline: none; box-shado
 /* ---------------------------------------------------------------- la pantalla: menú y contenido
    De pie, el menú va abajo, al alcance del pulgar. En horizontal (tablet, terminal) va a un lado y el contenido usa todo el alto. */
 .iconos { position: absolute; width: 0; height: 0; }
-.iconos symbol, .btn svg, .carril svg, .com-mas svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.iconos symbol, .btn svg, .carril svg, .com-mas svg, .ap-halladas svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #v-app { --abajo: 64px; height: var(--vh); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: 'demo' 'cuerpo' 'carril'; }
 .cuerpo { grid-area: cuerpo; position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .carril { grid-area: carril; display: flex; padding: 0 4px env(safe-area-inset-bottom); background: var(--tinta); }
@@ -76,6 +76,7 @@ input:focus, select:focus { border-color: var(--menta); outline: none; box-shado
 .carril button > * { position: relative; }
 .carril .burbuja { position: absolute; top: 6px; left: calc(50% + 6px); }
 .burbuja { min-width: 24px; height: 24px; border-radius: 12px; padding: 0 7px; background: #D8432A; color: #fff; font-size: 14px; font-weight: 700; display: inline-grid; place-items: center; }
+.burbuja.cobrar { background: #FFE08A; color: #5A3E00; } /* por cobrar, no es un aviso: más callada que la de comandas */
 .demo { grid-area: demo; display: block; padding: 3px 12px; background: var(--tinta); color: #D8C9BC; font-size: 13px; text-align: center; text-decoration: none; }
 .carril :focus-visible, .demo:focus-visible { outline-color: #fff; outline-offset: -4px; }
 .tira { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; margin: 0; padding: 8px 16px; background: #F9DCD3; color: #7A1F0E; font-size: 15px; font-weight: 600; text-align: center; }
@@ -165,7 +166,11 @@ input:focus, select:focus { border-color: var(--menta); outline: none; box-shado
 .filas-ed { background: var(--papel); border: 1px solid var(--linea); border-radius: var(--r); overflow: hidden; }
 .fila-ed { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto auto auto; gap: 10px 14px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--linea); }
 .fila-ed:last-child { border-bottom: 0; }
-.fila-ed { scroll-margin-top: 20px; }
+.fila-ed > .btn-peligro { justify-self: start; margin-left: 7px; }
+.fila-ed, .sec-ed { scroll-margin-top: 84px; }
+.carta-busca { position: sticky; top: -18px; z-index: 2; display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 12px; align-items: center; padding: 18px 0 8px; margin: -14px 0 8px; background: var(--fondo); } /* 18px: el margen de la hoja, que si no se ve pasar por encima */
+@media (max-width: 760px) { .carta-busca { grid-template-columns: minmax(0, 1fr); gap: 8px; } .fila-ed, .sec-ed { scroll-margin-top: 130px; } }
+@media (max-height: 480px) { .carta-busca { position: static; padding-top: 0; margin-top: 0; } }
 .fila-ed.es-agotado { background: #FFF7F5; }
 .fila-ed.es-oculto { background: #F7F4F0; }
 .fila-ed.es-oculto .fe-nombre { opacity: .6; }
@@ -225,7 +230,7 @@ input:focus, select:focus { border-color: var(--menta); outline: none; box-shado
 .dia-ed b { font-weight: 700; }
 .tramos { display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .tramo { display: flex; align-items: center; gap: 6px; }
-.tramo input { width: 118px; }
+.tramo { max-width: 100%; } .tramo input { flex: 0 1 142px; width: 142px; min-width: 0; } /* cabe «10:00 PM»: hay tablets en 12 horas */
 .dia-ed.cerrado .tramos { opacity: .35; pointer-events: none; }
 @media (max-width: 640px) { .dia-ed { grid-template-columns: 1fr auto; } .tramos { grid-column: 1 / -1; } }
 
@@ -318,7 +323,7 @@ textarea:focus { border-color: var(--menta); outline: none; box-shadow: 0 0 0 3p
 .nota-busca { display: grid; gap: 10px; margin-bottom: 12px; }
 .nota-secs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .nota-secs button { flex: none; min-height: 44px; padding: 6px 14px; border: 1.5px solid #D3C5B3; border-radius: 999px; background: #fff; font-weight: 600; font-size: 14.5px; cursor: pointer; }
-.nota-secs button[aria-pressed="true"] { background: var(--tinta); border-color: var(--tinta); color: #fff; }
+.nota-secs button[aria-pressed="true"], .nota-secs button[aria-current] { background: var(--tinta); border-color: var(--tinta); color: #fff; }
 .nota-platos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); grid-auto-rows: max-content; gap: 10px; align-content: start; }
 .nota-platos > .ayuda { grid-column: 1 / -1; }
 .plato { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 84px; padding: 12px 14px; border: 1.5px solid var(--linea); border-radius: 14px; background: var(--papel); text-align: left; cursor: pointer; }
@@ -358,12 +363,14 @@ textarea:focus { border-color: var(--menta); outline: none; box-shadow: 0 0 0 3p
 /* ---------------------------------------------------------------- este aparato */
 [data-rol="camarero"] .solo-jefe { display: none !important; }
 .ap-botones { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
-.ap-ip { max-width: 280px; margin-top: 12px; } #apHalladas:empty { display: none; }
+.ap-ip, #apMas #apViaL { max-width: 280px; margin-top: 12px; }
+.ap-halladas { list-style: none; margin: 12px 0; padding: 0; border: 1px solid var(--linea); border-radius: 14px; } .ap-halladas li { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 12px; } .ap-halladas li + li { border-top: 1px solid var(--linea); }
+.ap-halladas svg { flex: none; width: 26px; height: 26px; color: var(--tinta-2); } .ap-cual { flex: 1; min-width: 0; } .ap-cual b, .ap-cual small { display: block; overflow-wrap: anywhere; } .ap-cual small { color: var(--tinta-2); font-size: 14px; } .ap-uso { color: var(--menta-osc); font-weight: 600; }
 #apMas summary { padding: 11px 0; font-weight: 600; cursor: pointer; } .estado { margin: 0 0 6px; font-weight: 600; } .estado[data-ok="si"] { color: var(--menta-osc); }
 
 /* ---------------------------------------------------------------- tomar nota en horizontal: a la izquierda la carta, a la derecha el pedido; cada lado se mueve solo */
 button, .btn, label, summary { touch-action: manipulation; }
-@media (min-width: 640px) and (min-height: 700px) { .nota-secs { flex-wrap: wrap; } }
+@media (min-width: 640px) and (min-height: 700px) { #notaSecs { flex-wrap: wrap; } }
 @media (min-width: 740px) {
   #p-nota { display: flex; flex-direction: column; overflow: hidden; padding: 14px 16px; }
   .nota-hoja { flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) clamp(290px, 34%, 400px); grid-template-rows: minmax(0, 1fr); }
@@ -372,6 +379,6 @@ button, .btn, label, summary { touch-action: manipulation; }
   .nota-ir { display: none; }
 }
 @media (min-width: 740px) and (max-height: 480px) { #p-nota { padding: 8px 12px; } .nota-hoja { gap: 12px; } .nota-busca { grid-template-columns: 150px minmax(0, 1fr); margin-bottom: 8px; } .nota-platos { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; } .plato { min-height: 72px; padding: 9px 11px; } .nota-pedido { padding: 12px 12px 0; } .nota-pie { margin: 10px -12px 0; padding: 8px 12px 10px; } }
-/* ajustes en horizontal: pantalla e impresora, una al lado de la otra */
-@media (min-width: 1000px) { #p-ajustes { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 0 16px; align-items: start; align-content: start; } #p-ajustes > :not(#aparato, #impresora) { grid-column: 1 / -1; } }
+/* ajustes en horizontal: dos columnas y, debajo, el horario */
+@media (min-width: 1000px) { #p-ajustes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; align-items: start; align-content: start; } #p-ajustes > :not(.aj-col) { grid-column: 1 / -1; } }
 @media (pointer: coarse) { .btn-peq, .nota-secs button { min-height: 48px; } .paso { width: 48px; height: 48px; } }
