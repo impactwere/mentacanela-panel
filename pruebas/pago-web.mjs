@@ -4,7 +4,7 @@
 //   python pruebas/servidor.py .. 8796 · PGLITE=<carpeta> CHROME=<chrome.exe> node pruebas/pago-web.mjs [http://127.0.0.1:8796] [--fotos carpeta]
 import http from 'node:http'; import fs from 'node:fs';
 import { requiere, espera } from './barrido.mjs';
-import { cuenta, ok, db, enFila, K, como, op, llama, abreCampos, banco, enciende } from './pago-base.mjs';
+import { cuenta, ok, db, enFila, K, como, op, llama, abreCampos, banco, enciende, jefa } from './pago-base.mjs';
 
 const BASE = (/^http/.test(process.argv[2] || '') ? process.argv[2] : 'http://127.0.0.1:8796').replace(/\/$/, ''), CARTA = `${BASE}/WEB_mentacanela/`; op.web = CARTA;
 const iF = process.argv.indexOf('--fotos'), FOTOS = iF > 0 ? process.argv[iF + 1] : null; if (FOTOS) fs.mkdirSync(FOTOS, { recursive: true });
@@ -27,13 +27,14 @@ async function movil(mesa) {
     if (/\/conexion\.js/.test(u)) return r.respond({ status: 200, contentType: 'text/javascript', body: `window.MC_CONEXION={modo:'supabase',canal:'x',supabase:{url:'${API}',clave:'anon'}};` });
     if (r.isNavigationRequest() && u.startsWith(CARTA)) { const h = fs.readFileSync(new URL('../../WEB_mentacanela/index.html', import.meta.url), 'utf8'); return r.respond({ status: 200, contentType: 'text/html; charset=utf-8', body: h.replace(/https:\/\/[a-z]{20}\.supabase\.co/, API).replace('; upgrade-insecure-requests', '') }); } // la misma CSP, con la API de aquí
     if (p.deVerdad && !/^(http:\/\/127|data|blob)/.test(u)) return r.continue();
+    if (u.startsWith('https://sis') && !r.isNavigationRequest()) return r.abort(); // el icono de esa página: si no, borraba lo que se le había mandado al banco
     if (u.startsWith('https://sis')) { p.banco = Object.fromEntries(new URLSearchParams(r.postData() || '')); p.va = u; p.idas++; return r.respond({ status: 200, contentType: 'text/html', body: '<title>Banco</title><h1>Banco</h1>' }); }
     if (!u.startsWith(BASE) && !u.startsWith(API) && !/^(data|blob):/.test(u)) return r.abort(); r.continue(); });
   await p.goto(`${CARTA}?mesa=${mesa}#k=${K[mesa]}`, { waitUntil: 'load' }); await espera(500); return p;
 }
 const txt = (p, s) => p.$eval(s, (e) => e.textContent.replace(/\u00a0/g, ' ').trim()), abierto = (p, s) => p.$eval(s, (d) => d.open), foto = (p, n) => (FOTOS ? p.screenshot({ path: `${FOTOS}/${n}.png` }) : null);
 const pide = async (p) => { await p.evaluate(() => { window.MCWeb.anadeLinea({ id: 'red-velvet', cant: 2, sel: {}, nota: '' }, true); window.MCWeb.abrePedido(); }); await espera(200); await p.$eval('#pagos input[value=movil]', (i) => i.click()); await foto(p, 'pedido'); await p.click('#pedidoEnviar'); };
-const alBanco = (p, n = 1) => hasta(async () => p.idas === n && (await p.title()) === 'Banco');
+const alBanco = (p, n = 1) => hasta(async () => p.idas === n && (await p.title()) === 'Banco', 30000);
 const vuelve = async (p, como2, firmado) => { const d = abreCampos(p.banco), u = new URL(como2 === 'ok' ? d.DS_MERCHANT_URLOK : d.DS_MERCHANT_URLKO); for (const [k, v] of Object.entries(firmado || {})) u.searchParams.set(k, v); await p.goto(u.href, { waitUntil: 'load' }); };
 const enBarra = async (mesa) => (await enFila(() => db.query("select codigo, pago, pagado, esperando from public.pedidos where mesa = $1 order by creado desc limit 1", [String(mesa)]))).rows[0];
 
@@ -68,6 +69,10 @@ const casos = {
   async sinred() { // vuelve del banco y no hay manera de preguntar: no se queda encerrado
     const p = await movil(1); await pide(p); await alBanco(p); const c = p.banco; await vuelve(p, 'ok'); S.cae = true; ok(await hasta(async () => /No se puede comprobar/.test(await txt(p, '#cobroTitulo')), 70000) && /no pagues otra vez/.test(await txt(p, '#cobroEstado')), 'sin conexión, a los 45 segundos lo dice', await txt(p, '#cobroTitulo')); await foto(p, 'sin-red'); await p.click('#cobroCambia'); ok(!(await abierto(p, '#cobro')) && await p.evaluate(() => window.MCWeb.carro().length === 1), 'y puede cerrar y ver la carta');
     await p.evaluate(() => window.MCWeb.abrePedido()); await p.click('#pedidoEnviar'); ok(await hasta(async () => abierto(p, '#cobro')), 'si vuelve a pedir, antes se mira qué ha sido del pago'); S.cae = false; await llama('aviso', banco(c)); ok(await hasta(async () => abierto(p, '#confirmacion'), 20000), 'y al volver la red se confirma'); ok(!p.errores.length, 'sin errores', p.errores.join()); await p.browserContext().close();
+  },
+  async anulado() { // paga, y antes de volver a la carta la barra anula el pedido
+    const p = await movil(8); await pide(p); await alBanco(p); await llama('aviso', banco(p.banco)); await enFila(() => jefa("update public.pedidos set estado = 'cancelado' where mesa = '8'")); await vuelve(p, 'ok');
+    ok(await hasta(async () => /ha anulado tu pedido.*te devuelven el dinero/.test(await txt(p, '#pedidoError'))) && !(await abierto(p, '#confirmacion')) && !(await abierto(p, '#cobro')), 'si la barra anula el pedido mientras paga, se le dice y que le devuelven el dinero', await txt(p, '#pedidoError')); ok(await p.evaluate(() => window.MCWeb.carro().length === 1), 'y no pierde lo elegido'); ok(!p.errores.length, 'sin errores', p.errores.join()); await p.browserContext().close();
   },
   async banco() { // solo si se pide: SOLO=banco
     const p = await movil(8); p.deVerdad = true; p.on('request', (r) => { if (r.isNavigationRequest() && r.url().includes('Ds_Signature')) p.trae = Object.fromEntries(new URL(r.url()).searchParams); });

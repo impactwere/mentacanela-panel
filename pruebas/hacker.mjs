@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { espera } from './barrido.mjs';
-import { BASE, cuenta, ok, servidor, nav, abre, vista, panel } from './falso.mjs';
+import { BASE, cuenta, ok, servidor, nav, abre, hasta, vista, panel } from './falso.mjs';
 
 const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'); const MC = createRequire(import.meta.url)(path.join(RAIZ, 'nucleo.js'));
 const t0 = fs.readFileSync(path.join(RAIZ, 'ficha.js'), 'utf8'), F0 = JSON.parse(t0.slice(t0.indexOf('=') + 1).trim().replace(/;\s*$/, ''));
@@ -21,7 +21,7 @@ const usa = async (p) => { // recorre lo que pinta datos: fichas, pedido, buscad
 
 async function envenena() {
   const r = []; for (const v of VENENOS) { const E = await servidor(); const pon = (o) => { for (const k of Object.keys(o)) { if (typeof o[k] === 'string' && !(k === 'id' && azar(2)) && !['tipo', 'soloHasta', 'desayunosHasta'].includes(k) && !/^\d\d:\d\d$/.test(o[k])) o[k] = k === 'id' ? `${o[k]}${v}` : v; else if (o[k] && typeof o[k] === 'object') pon(o[k]); } }; E.datos = copia(F0); pon(E.datos);
-    const p = await abre(E, CARTA); if (!await p.evaluate((x) => document.querySelector('#cartaBloques').textContent.includes(x) && window.MCWeb.F().direccion === x, v)) r.push(`${v}: la prueba no ha llegado a usar la carta envenenada`); await usa(p).catch((e) => r.push(`${v}: ${e.message}`)); await espera(200); const s = await sano(p); if (s) r.push(`${v}: ${s}`); await p.browserContext().close(); }
+    const p = await abre(E, CARTA); if (!await hasta(() => p.evaluate((x) => document.querySelector('#cartaBloques').textContent.includes(x) && window.MCWeb.F().direccion === x, v), 20000)) r.push(`${v}: la prueba no ha llegado a usar la carta envenenada`); await usa(p).catch((e) => r.push(`${v}: ${e.message}`)); await espera(200); const s = await sano(p); if (s) r.push(`${v}: ${s}`); await p.browserContext().close(); }
   ok(!r.length, `carta envenenada de ${VENENOS.length} formas en todos sus textos: no se ejecuta nada`, r.slice(0, 2).join(' || ').slice(0, 700));
 }
 async function destroza(n, semilla) {
