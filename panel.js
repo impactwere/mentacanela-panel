@@ -87,7 +87,7 @@
         setInterval(() => leeTodo(true), 15000);
         window.addEventListener('online', () => leeTodo(true));
       },
-      async cambiarEstado(id, estado, extra = {}) { const c = {}; if (!extra.soloCobro) c.estado = estado; if ('pagado' in extra) c.pagado = !!extra.pagado; ultimoCambio = Date.now(); const { data, error } = await sb.from('pedidos').update(c).eq('id', id).select('id, estado, pagado'); ultimoCambio = Date.now(); if (error) throw error; if (!Array.isArray(data) || !data.length || !data[0].estado) throw new Error('sin permiso'); anota(id, data[0].estado, data[0].pagado); return data[0]; }, // sin filas: la sesión ha caducado o ya no tiene permiso
+      async cambiarEstado(id, estado, extra = {}) { const c = {}; if (!extra.soloCobro) c.estado = estado; if ('pagado' in extra) c.pagado = !!extra.pagado; ultimoCambio = Date.now(); const { data, error } = await sb.from('pedidos').update(c).eq('id', id).select('id, estado, pagado, pago, pago_metodo, pago_aut, pago_prueba'); ultimoCambio = Date.now(); if (error) { relee(); throw Object.assign(new Error(error.message || ''), { motivo: error.code === 'P0001' }); } if (!Array.isArray(data) || !data.length || !data[0].estado) throw new Error('sin permiso'); anota(id, data[0].estado, data[0].pagado); return { ...data[0], ...cobro(data[0]) }; }, // sin filas: la sesión ha caducado o ya no tiene permiso
       async cargarParche() { const { data, error } = await sb.from('carta').select('parche').eq('id', 1).maybeSingle(); if (error) throw error; return data ? data.parche : null; },
       // Solo escribe si la carta sigue siendo la que se leyó (versión «leida»): si otra persona se ha adelantado, no toca nada y se reintenta.
       async publicarParche(parche, leida) { parche.ver = Math.max(Date.now(), (Number(leida) || 0) + 1); const datos = MC.aplicaParche(F0, parche); const q = sb.from('carta').update({ parche, datos, actualizado: new Date().toISOString() }).eq('id', 1); const { data, error } = await (leida ? q.eq('parche->>ver', String(leida)) : q.is('parche->>ver', null)).select('id'); if (error || !Array.isArray(data)) throw error || new Error('respuesta no válida'); return data.length ? { ok: true, todos: true } : { conflicto: true }; },
@@ -449,21 +449,26 @@
   async function cambia(p, estado, extra = {}) {
     const r = await fuente.cambiarEstado(p.id, estado, estado === p.estado && modo === 'supabase' ? Object.assign({ soloCobro: true }, extra) : extra);
     p.estado = (r && r.estado) || estado; if (r && 'pagado' in r) p.pagado = !!r.pagado; else if ('pagado' in extra) p.pagado = extra.pagado;
+    if (r && r.pago) for (const k of ['pago', 'pagoMetodo', 'pagoAut', 'pagoPrueba']) p[k] = r[k];
   }
-  const noGuardado = () => toast('No se ha podido guardar el cambio. Revisa la conexión.', true);
+  const noGuardado = (e) => toast(e && e.motivo ? `${e.message}.` : 'No se ha podido guardar el cambio. Revisa la conexión.', true);
   /** Botón que guarda algo. Al irse un tique, otro ocupa su sitio: un segundo toque impaciente no puede caer en él. */
   function boton(txt, cls, fn, ico) {
     const b = el('button', `btn ${cls || ''}`); b.type = 'button'; if (ico) b.append(icono(ico)); b.append(el('span', '', txt));
-    b.addEventListener('click', async () => { const ya = Date.now() - ultimoToque < 450; ultimoToque = Date.now(); if (ya) return; b.disabled = true; try { await fn(); ultimoToque = Date.now(); } catch (_) { noGuardado(); } finally { b.disabled = false; } });
+    b.addEventListener('click', async () => { const ya = Date.now() - ultimoToque < 450; ultimoToque = Date.now(); if (ya) return; b.disabled = true; try { await fn(); ultimoToque = Date.now(); } catch (e) { noGuardado(e); } finally { b.disabled = false; } });
     return b;
   }
-  const deshaz = (p, estado, extra) => ['Deshacer', async () => { try { await cambia(p, estado, extra); } catch (_) { noGuardado(); } pintaComandas(); }];
+  const deshaz = (p, estado, extra) => ['Deshacer', async () => { try { await cambia(p, estado, extra); } catch (e) { noGuardado(e); } pintaComandas(); }];
   async function listo(p) { // el tique se descuelga mientras se guarda; si no se puede guardar, vuelve a su sitio
     const n = p.nodo, antes = p.estado; n.classList.add('sale');
     try { await Promise.all([cambia(p, 'servido'), new Promise((ok) => { setTimeout(ok, quieto.matches ? 0 : 200); })]); } finally { n.classList.remove('sale'); }
     pintaComandas(); toast(`${mesaTxt(p.mesa)}, listo`, false, deshaz(p, antes)); anuncia(`Pedido de la ${mesaTxt(p.mesa).toLowerCase()} listo`);
   }
-  async function cobra(p) { await cambia(p, p.estado, { pagado: true }); pintaComandas(); toast(`${mesaTxt(p.mesa)}: cobrado ${MC.euros(importe(p))}`, false, deshaz(p, p.estado, { pagado: false })); }
+  async function cobra(p) {
+    await cambia(p, p.estado, { pagado: true }); pintaComandas();
+    if (p.pago === 'movil' && (p.pagoMetodo || p.pagoAut) && !p.pagoPrueba) { toast(`${mesaTxt(p.mesa)}: ya lo había pagado con el móvil. No cobres otra vez: si te ha dado dinero, devuélveselo.`, true); return; } // el banco lo ha confirmado mientras iban a cobrar
+    toast(`${mesaTxt(p.mesa)}: cobrado ${MC.euros(importe(p))}`, false, deshaz(p, p.estado, { pagado: false }));
+  }
   const pagoDe = (p) => (p.pago === 'movil'
     ? el('span', `pago movil${p.pagado ? ' pagado' : ''}`, p.pagoDemo ? `${({ tarjeta: 'Tarjeta', bizum: 'Bizum', wallet: 'Apple/Google Pay' })[p.metodo] || 'Móvil'} · simulado` : p.pagoPrueba ? 'PRUEBA · no cobrado' : p.pagado ? `${p.pagoMetodo || 'Móvil'} · pagado` : 'Móvil · pendiente')
     : el('span', `pago${p.pagado ? ' pagado' : ''}`, p.pagado ? 'Cobrado' : 'Por cobrar'));
@@ -1035,7 +1040,9 @@
     const v = []; for (const x of [...usos(), ...DE_SALIDA.map(([id, sel]) => ({ id, sel: sel || {} }))]) { if (v.length >= 12) break; const p = MC.plato(guardada, x.id); if (p && !p.oculto && !v.some((y) => mismo(y, x))) v.push({ p, id: x.id, sel: x.sel || {} }); }
     return v;
   }
-  function cambiaApunte() { apunte.id = null; $('#notaAviso').textContent = ''; pintaNota(); } // otro contenido, otro pedido
+  // Si se perdió la respuesta, el id se conserva aunque se cambie el pedido: si aquel sí llegó, el servidor lo dice en vez de apuntar dos.
+  const otroApunte = () => { if (!apunte.duda) apunte.id = null; };
+  function cambiaApunte() { otroApunte(); $('#notaAviso').textContent = ''; pintaNota(); } // otro contenido, otro pedido
   function suma(id, sel, nota) {
     const l = apunte.lineas.find((x) => mismo(x, { id, sel }) && x.nota === (nota || '')); if (l && l.cant >= 20) { toast('Como mucho 20 de cada producto por pedido.', true); return; }
     if (l) l.cant++; else apunte.lineas.push({ id, sel, nota: nota || '', cant: 1 }); cambiaApunte();
@@ -1061,7 +1068,7 @@
     for (const [id, n] of [['usuales', 'Lo de siempre'], ...guardada.secciones.map((s) => [s.id, s.nombre])]) { const b = el('button', '', n); b.type = 'button'; b.dataset.sec = id; b.addEventListener('click', () => { secNota = id; $('#notaBusca').value = ''; pintaPlatos(); $('#notaPlatos').scrollTop = 0; }); secs.append(b); }
     const ms = $('#notaMesas'), foco = document.activeElement && ms.contains(document.activeElement) ? document.activeElement.value : ''; ms.innerHTML = '';
     if (apunte.mesa !== 'barra' && Number(apunte.mesa) > guardada.mesas) apunte.mesa = '';
-    for (const m of [...Array(guardada.mesas).keys()].map((i) => String(i + 1)).concat('barra')) { const l = el('label'), i = el('input'); i.type = 'radio'; i.name = 'notaMesa'; i.value = m; i.checked = apunte.mesa === m; i.setAttribute('aria-label', mesaTxt(m)); i.addEventListener('change', () => { apunte.mesa = m; apunte.id = null; $('#notaAviso').textContent = ''; }); l.append(i, el('span', '', m === 'barra' ? 'Barra' : m)); ms.append(l); if (foco === m) i.focus({ preventScroll: true }); }
+    for (const m of [...Array(guardada.mesas).keys()].map((i) => String(i + 1)).concat('barra')) { const l = el('label'), i = el('input'); i.type = 'radio'; i.name = 'notaMesa'; i.value = m; i.checked = apunte.mesa === m; i.setAttribute('aria-label', mesaTxt(m)); i.addEventListener('change', () => { apunte.mesa = m; otroApunte(); $('#notaAviso').textContent = ''; }); l.append(i, el('span', '', m === 'barra' ? 'Barra' : m)); ms.append(l); if (foco === m) i.focus({ preventScroll: true }); }
     const ul = $('#notaLineas'); ul.innerHTML = ''; let total = 0, n = 0;
     apunte.lineas.forEach((l, k) => {
       const r = MC.validaLinea(guardada, l), p = MC.plato(guardada, l.id), nombre = p ? p.corto || p.nombre : l.id, li = el('li'); n += l.cant; if (r.ok) total += r.linea.importe;
@@ -1094,18 +1101,20 @@
   // «Ver el pedido» flota sobre la carta en el móvil: con el pedido ya a la vista sobra, y taparía «Enviar a la barra»
   new IntersectionObserver((v) => { alaVista = v[v.length - 1].isIntersecting; $('#notaIr').hidden = alaVista || !apunte.lineas.length; }, { root: $('#p-nota'), rootMargin: '0px 0px -90px 0px' }).observe($('#notaPedido'));
   $('#notaBusca').addEventListener('input', pintaPlatos);
-  $('#notaTxt').addEventListener('input', () => { apunte.id = null; });
+  $('#notaTxt').addEventListener('input', otroApunte);
   $('#notaBorra').addEventListener('click', () => { if (confirm('¿Vaciar este pedido?')) { apunte.lineas = []; $('#notaTxt').value = ''; cambiaApunte(); } });
   $('#notaEnvia').addEventListener('click', async () => {
     if (enviando) return; const di = (t) => { $('#notaAviso').textContent = t; $('#notaAviso').scrollIntoView({ block: 'nearest' }); };
     if (!apunte.mesa) { di('Elige la mesa.'); $('#notaMesas input').focus(); return; }
     const r = MC.validaPedido(guardada, { mesa: apunte.mesa, pago: guardada.pagos.efectivo ? 'efectivo' : 'movil', nota: $('#notaTxt').value, lineas: apunte.lineas }); if (!r.ok) { di(r.errores[0]); return; }
     if (!apunte.id) { apunte.id = MC.uuid(); apunte.codigo = MC.codigo(); } // si la respuesta se pierde, al repetir no se duplica
+    const firma = JSON.stringify([r.pedido.mesa, r.pedido.nota, r.pedido.lineas.map((l) => [l.id, l.cant, l.sel, l.nota])]);
     enviando = true; pintaNota();
     try {
-      await fuente.tomar(Object.assign({}, r.pedido, { id: apunte.id, codigo: apunte.codigo, pagoDemo: false }));
+      const d = await fuente.tomar(Object.assign({}, r.pedido, { id: apunte.id, codigo: apunte.codigo, pagoDemo: false }));
+      if (d && d.repetido && apunte.duda && apunte.duda !== firma) { Object.assign(apunte, { id: null, duda: '' }); di(`El pedido de antes sí llegó (#${d.codigo}, ${MC.euros(d.total)}): míralo en Comandas. Lo de ahora no se ha enviado: deja solo lo que falte y vuelve a enviarlo.`); return; }
       apuntaUso(r.pedido.lineas); toast(`Pedido de la ${mesaTxt(apunte.mesa).toLowerCase()} enviado`); apunte = { mesa: '', lineas: [], id: null, codigo: null }; $('#notaTxt').value = ''; $('#p-nota').scrollTop = 0;
-    } catch (e) { di(e && e.motivo ? e.message : 'No se ha podido enviar. Revisa la conexión y vuelve a pulsar: no se duplica.'); } finally { enviando = false; pintaNota(); }
+    } catch (e) { if (modo === 'supabase') { if (e && e.motivo) Object.assign(apunte, { id: null, duda: '' }); else apunte.duda = apunte.duda || firma; } di(e && e.motivo ? e.message : 'No se ha podido enviar. Revisa la conexión y vuelve a pulsar: no se duplica.'); } finally { enviando = false; pintaNota(); }
   });
 
   if (window.MCApp) { $('#e-fija').checked = true; $('#apPantalla').hidden = true; } // la app es la pantalla fija de la barra

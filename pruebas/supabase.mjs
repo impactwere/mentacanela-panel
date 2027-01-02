@@ -180,12 +180,27 @@ for (let k = 0; k < 40; k++) {
   else console.log(`    distinto: ${JSON.stringify(linea)} navegador=${nav.ok ? nav.pedido.total : nav.errores} servidor=${srv.error || srv.filas[0].r.total}`);
 }
 ok(probados >= 20 && iguales === probados, `${iguales} de ${probados} pedidos al azar con el mismo total`);
+{ let mal = 0; for (const v of ['con', 'sin']) { const l = { id: 'sorbete', cant: 1, sel: { 'sabor-sorbete': ['limon'], vodka: [v] } }; await db.exec("delete from public.pedidos where mesa = '6'"); const s = await pide('6', 'efectivo', [l]); const a = (await db.query('select alcohol from public.pedidos where id = $1', [s.filas[0].r.id])).rows[0].alcohol; if (a !== (v === 'con') || MC.validaLinea(F, l).linea.alcohol !== a) mal++; }
+  ok(!mal, 'el sorbete con vodka lleva alcohol, y sin vodka no: lo mismo en la web y en el servidor'); }
+{ let dif = 0; for (let k = 0; k < 96; k++) { const t = new Date(Date.parse('2026-10-24T22:00:00Z') + k * 15 * 60e3); const s = (await db.query("select public.fuera_de_hora('12:30', $1::timestamptz) as f", [t.toISOString()])).rows[0].f; if (s !== !!MC.fueraDeHora({ soloHasta: '12:30' }, MC.ahora(t))) dif++; if ((await db.query('select public.fuera_de_hora(null, $1::timestamptz) as f', [t.toISOString()])).rows[0].f !== false) dif++; } // lo que no tiene hora se puede pedir siempre, también de madrugada
+  ok(!dif, 'los desayunos acaban a la misma hora en la web y en el servidor, también el día que cambia la hora', dif); }
+
+console.log('Lo que ya no tiene vuelta atrás y la carta estropeada:');
+{ await db.exec("insert into public.admins (email) values ('encargado@ejemplo.es') on conflict do nothing; delete from public.pedidos"); const uno = [{ id: 'tarta-zanahoria', cant: 1 }], id = '99999999-2222-4333-8444-555555555555';
+  const env = () => anon("select public.crear_pedido('3', 'efectivo', '', $1::jsonb, $2::uuid, null, $3) as r", [JSON.stringify(uno), id, K['3']]); const a = await env(); r = await admin("update public.pedidos set estado = 'cancelado' where id = $1 returning id", [id]); ok(!a.error && r.filas?.length === 1, 'la barra anula un pedido', r.error);
+  r = await admin("update public.pedidos set estado = 'servido' where id = $1", [id]); ok(/ya está anulado/.test(r.error), 'y si otra persona pulsa «Listo» a la vez, no revive', r.error);
+  r = await env(); ok(/ha anulado tu pedido/.test(r.error), 'al cliente que lo reintenta se le dice que está anulado, no que ya lo tienen', JSON.stringify(r));
+  const buena = (await admin('select datos from public.carta')).filas[0].datos;
+  for (const [t, f] of [['con un suplemento negativo', (c) => { c.grupos['tipo-cafe'].items[0].precio = -1; }], ['con las opciones rotas', (c) => { c.grupos['tipo-cafe'].items = 'x'; }], ['con una hora de desayuno que no existe', (c) => { c.secciones[0].soloHasta = '99:99'; }], ['con un producto con las opciones rotas', (c) => { c.secciones[0].platos[0].grupos = 'x'; }]]) { const c = JSON.parse(JSON.stringify(buena)); f(c); r = await admin('update public.carta set datos = $1::jsonb where id = 1', [JSON.stringify(c)]); ok(/carta_correcta/.test(r.error), `una carta ${t} no se guarda`, r.error); }
+  r = await admin('update public.carta set datos = $1::jsonb where id = 1 returning id', [JSON.stringify(buena)]); ok(r.filas?.length === 1, 'la buena sí', r.error); }
 
 console.log('Frenos:');
 await db.exec("delete from public.pedidos where mesa = '9'");
 let rechazado = null;
 for (let k = 0; k < 16; k++) { r = await pide('9', 'efectivo', [{ id: 'tarta-zanahoria', cant: 1 }]); if (r.error) { rechazado = k + 1; break; } }
 ok(rechazado === 16, `el pedido 16 de la misma mesa en 10 minutos se frena (${rechazado})`);
+{ await db.exec('delete from public.pedidos'); let n = 0; for (let k = 0; k < 61; k++) { r = await pide('barra', 'efectivo', [{ id: 'tarta-zanahoria', cant: 1 }]); if (r.error) break; n++; }
+  r = await pide('3', 'efectivo', [{ id: 'tarta-zanahoria', cant: 1 }]); ok(n === 20 && !r.error, `con el QR de la barra nadie deja sin pedir a las mesas (${n} seguidos)`, r.error); }
 
 await db.close();
 console.log(`\n${bien} bien, ${mal} mal`);

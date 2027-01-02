@@ -95,15 +95,24 @@ grant update on public.carta to authenticated;   -- la fila la crea carta-inicia
 -- Una carta estropeada (sin productos, precio imposible, horario roto) no se guarda: dejaría a todo el local sin poder pedir.
 create or replace function public.carta_correcta(d jsonb) returns boolean
 language plpgsql immutable set search_path = public as $$
-declare p jsonb; t jsonb; n int := 0;
+declare p jsonb; t jsonb; g jsonb; n int := 0;
 begin
   if octet_length(d::text) > 1000000 or jsonb_typeof(d -> 'secciones') is distinct from 'array' or jsonb_typeof(d -> 'horario') is distinct from 'array'
      or jsonb_array_length(d -> 'horario') <> 7 or jsonb_typeof(d -> 'pagos') is distinct from 'object' or coalesce((d ->> 'mesas')::int, 0) not between 1 and 80 then return false; end if;
   for t in select x from jsonb_array_elements(d -> 'horario') h, jsonb_array_elements(h -> 'tramos') x loop
     if jsonb_typeof(t) <> 'array' or jsonb_array_length(t) <> 2 or t ->> 0 !~ '^([01]\d|2[0-3]):[0-5]\d$' or t ->> 1 !~ '^([01]\d|2[0-3]):[0-5]\d$' then return false; end if;
   end loop;
+  -- las opciones (tipo de café, pan…): sin ellas en su sitio, o con un suplemento negativo, los pedidos de ese producto fallan o salen mal de precio
+  for g in select value from jsonb_each(case when d ? 'grupos' then d -> 'grupos' else '{}'::jsonb end) loop
+    if jsonb_typeof(g -> 'items') is distinct from 'array' then return false; end if;
+    for t in select x from jsonb_array_elements(g -> 'items') x loop
+      if coalesce(t ->> 'id', '') = '' or coalesce(t ->> 'nombre', '') = '' or (t ? 'precio' and (jsonb_typeof(t -> 'precio') <> 'number' or (t ->> 'precio')::numeric not between 0 and 500)) then return false; end if;
+    end loop;
+  end loop;
+  if exists (select 1 from jsonb_array_elements(d -> 'secciones') s where s ? 'soloHasta' and s ->> 'soloHasta' !~ '^([01]\d|2[0-3]):[0-5]\d$') then return false; end if;
   for p in select x from jsonb_array_elements(d -> 'secciones') s, jsonb_array_elements(s -> 'platos') x loop
     n := n + 1;
+    if jsonb_typeof(coalesce(p -> 'grupos', '[]')) <> 'array' or jsonb_typeof(coalesce(p -> 'etiquetas', '[]')) <> 'array' then return false; end if;
     if coalesce(p ->> 'id', '') = '' or coalesce(p ->> 'nombre', '') = '' or jsonb_typeof(p -> 'precio') is distinct from 'number' or (p ->> 'precio')::numeric not between 0.01 and 500 then return false; end if;
   end loop;
   return n between 1 and 400;
@@ -167,6 +176,17 @@ drop trigger if exists pedidos_registro_t on public.pedidos;
 create trigger pedidos_registro_t after update on public.pedidos for each row
   when (old.estado is distinct from new.estado or old.pagado is distinct from new.pagado) execute function public.registra_pedido();
 
+-- Lo que ya no tiene vuelta atrás, aunque dos personas toquen a la vez. Un pedido anulado no revive: si estaba pagado, ya está apuntado para
+-- devolver. Y lo que ha cobrado el banco no pasa a «sin cobrar»: se cobraría dos veces.
+create or replace function public.pedido_firme() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if old.estado = 'cancelado' and new.estado <> 'cancelado' then raise exception 'Ese pedido ya está anulado'; end if;
+  if old.pagado and not new.pagado and exists (select 1 from public.pagos where pedido = old.id and estado = 'pagado') then raise exception 'Ese pedido lo ha cobrado el banco: para devolver el dinero, anúlalo'; end if;
+  return new;
+end $$;
+drop trigger if exists pedidos_firme_t on public.pedidos;
+create trigger pedidos_firme_t before update of estado, pagado on public.pedidos for each row execute function public.pedido_firme();
+
 -- ------------------------------------------------------------------ utilidades
 create or replace function public.mesa_valida(p_mesa text, p_datos jsonb) returns boolean
 language sql immutable as $$
@@ -213,6 +233,12 @@ begin
   return false;
 end $$;
 
+-- Los desayunos, solo hasta su hora. Antes de las 5 sigue siendo la noche anterior (mismo cálculo que MC.fueraDeHora, nucleo.js).
+create or replace function public.fuera_de_hora(hasta text, en timestamptz default now()) returns boolean language sql stable as $$
+  select hasta is not null and (m >= split_part(hasta, ':', 1)::int * 60 + split_part(hasta, ':', 2)::int or m < 300)
+    from (select extract(hour from en at time zone 'Europe/Madrid')::int * 60 + extract(minute from en at time zone 'Europe/Madrid')::int) x (m);
+$$;
+
 -- ------------------------------------------------------------------ crear un pedido (lo llama la web con la clave anon)
 -- p_id lo inventa el móvil: si reintenta porque se perdió la respuesta, se devuelve el mismo pedido y no se duplica.
 -- p_total es lo que ha visto el cliente: si los precios han cambiado mientras elegía, se le dice antes de aceptar.
@@ -223,7 +249,6 @@ create or replace function public.crear_pedido(p_mesa text, p_pago text, p_nota 
 language plpgsql security definer set search_path = public as $$
 declare
   d jsonb; l jsonb; sec jsonb; pl jsonb; g jsonb; gid text; it jsonb;
-  ahora_min int := extract(hour from (now() at time zone 'Europe/Madrid'))::int * 60 + extract(minute from (now() at time zone 'Europe/Madrid'))::int;
   cant int; nota text; elegidos text[]; vmin int; vmax int; supl numeric; unidad numeric; importe numeric; total numeric := 0;
   lineas jsonb := '[]'::jsonb; sel jsonb; eleccion text[]; hay_alcohol boolean := false; es_alcohol boolean;
   cod text := ''; alfabeto text := 'ACDEFGHJKMNPQRTUVWXY34679'; i int; nuevo public.pedidos;
@@ -233,6 +258,7 @@ begin
   if octet_length(coalesce(p_lineas::text, '')) > 60000 then raise exception 'Pedido vacío o demasiado largo'; end if;
   if p_id is not null then
     select * into nuevo from public.pedidos where id = p_id;
+    if nuevo.estado = 'cancelado' then raise exception 'La barra ha anulado tu pedido %: pregunta al camarero antes de volver a pedir', nuevo.codigo; end if; -- decirle «ya lo tienen» sería mentira
     if found then return jsonb_build_object('id', nuevo.id, 'codigo', nuevo.codigo, 'token', nuevo.token, 'total', nuevo.total, 'repetido', true, 'esperando', nuevo.esperando, 'pagado', nuevo.pagado); end if;
   end if;
   select datos into d from public.carta where id = 1;
@@ -246,9 +272,10 @@ begin
   if jsonb_typeof(p_lineas) <> 'array' or jsonb_array_length(p_lineas) not between 1 and 40 then raise exception 'Pedido vacío o demasiado largo'; end if;
   if char_length(coalesce(p_nota, '')) > 300 then raise exception 'La nota es demasiado larga'; end if;
   -- freno a abusos: 15 pedidos por mesa cada 10 minutos (un grupo puede pedir cada uno desde su móvil), 60 en la barra, que la
-  -- comparten todos, y 60 en total por minuto
+  -- comparten todos (y 20 por minuto: con su QR nadie gasta el cupo de las mesas), y 60 en total por minuto
   perform pg_advisory_xact_lock(7201); -- de uno en uno: si no, 30 envíos en el mismo instante se saltan el freno
   if (select count(*) from public.pedidos where mesa = p_mesa and creado > now() - interval '10 minutes') >= (case when p_mesa = 'barra' then 60 else 15 end)
+     or (p_mesa = 'barra' and (select count(*) from public.pedidos where mesa = 'barra' and creado > now() - interval '1 minute') >= 20)
      or (select count(*) from public.pedidos where creado > now() - interval '1 minute') >= 60 then
     raise exception 'Demasiados pedidos seguidos: pídeselo al camarero';
   end if;
@@ -262,7 +289,7 @@ begin
     select s, p into sec, pl from jsonb_array_elements(d -> 'secciones') s, jsonb_array_elements(s -> 'platos') p where p ->> 'id' = l ->> 'id' limit 1;
     if pl is null then raise exception 'Un producto de tu pedido ya no está en la carta: quítalo y vuelve a enviarlo'; end if;
     if coalesce((pl ->> 'oculto')::boolean, false) or coalesce((pl ->> 'agotado')::boolean, false) then raise exception '% no está disponible ahora', pl ->> 'nombre'; end if;
-    if sec ? 'soloHasta' and ahora_min >= (split_part(sec ->> 'soloHasta', ':', 1)::int * 60 + split_part(sec ->> 'soloHasta', ':', 2)::int) then
+    if public.fuera_de_hora(sec ->> 'soloHasta') then
       raise exception 'Los desayunos se sirven hasta las %', sec ->> 'soloHasta';
     end if;
     supl := 0; sel := '{}'::jsonb; eleccion := '{}';
@@ -424,7 +451,7 @@ $$;
 
 revoke all on function public.crear_pedido(text, text, text, jsonb, uuid, numeric, text), public.ver_pedido(uuid, uuid), public.mesa_valida(text, jsonb), public.local_abierto(jsonb, timestamptz) from public, anon, authenticated;
 revoke all on all sequences in schema public from public, anon, authenticated; -- los contadores solo los usan los disparadores
-revoke all on function public.carta_correcta(jsonb), public.nota_limpia(text) from public, anon, authenticated;
+revoke all on function public.carta_correcta(jsonb), public.nota_limpia(text), public.fuera_de_hora(text, timestamptz), public.pedido_firme() from public, anon, authenticated;
 grant execute on function public.carta_correcta(jsonb) to authenticated; -- la usa la comprobación al guardar la carta
 revoke all on function public.carta_guarda_historial(), public.registra_pedido(), public.registra_admins() from public, anon, authenticated;
 grant execute on function public.crear_pedido(text, text, text, jsonb, uuid, numeric, text), public.ver_pedido(uuid, uuid) to anon, authenticated;

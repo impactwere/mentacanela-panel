@@ -7,6 +7,10 @@
   const euros = (x) => `${(Math.round(Number(x) * 100) / 100).toFixed(2).replace('.', ',')} €`;
   const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
   const redondea = (x) => Math.round(Number(x) * 100) / 100;
+  /** Texto de una persona, a n letras como mucho. Un emoji partido por la mitad en el corte lo rechaza la base de datos, y el pedido no salía nunca. */
+  const recorta = (t, n) => String(t).slice(0, n).replace(/\p{Cs}/gu, '');
+  /** Lo elegido en un grupo. Lo guardado en el móvil puede estar roto: lo que no es una lista no cuenta. */
+  const elegidosDe = (sel, gid) => (sel && Array.isArray(sel[gid]) ? sel[gid] : []);
   const DIAS = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
 
   // ------------------------------------------------------------ hora de Madrid (reloj inyectable para las pruebas)
@@ -52,8 +56,9 @@
     }
     return mejor;
   }
-  /** Desayunos: solo antes de su hora. Devuelve null si se puede pedir o el motivo si no. */
-  function fueraDeHora(p, t = ahora()) { return p && p.soloHasta && t.min >= aMin(p.soloHasta) ? `Los desayunos se sirven hasta las ${p.soloHasta}` : null; }
+  /** Desayunos: solo antes de su hora. Devuelve null si se puede pedir o el motivo si no.
+      Antes de las 5 sigue siendo la noche anterior: si se cierra pasada la medianoche, a la 1 no hay desayunos (igual en instalar.sql). */
+  function fueraDeHora(p, t = ahora()) { return p && p.soloHasta && (t.min >= aMin(p.soloHasta) || t.min < 300) ? `Los desayunos se sirven hasta las ${p.soloHasta}` : null; }
   function desde(F, p) { // precio más bajo posible (para «desde»)
     let x = Number(p.precio) || 0;
     for (const gid of p.grupos || []) { const g = grupo(F, gid); if (!g || !g.obligatorio || g.tipo !== 'uno') continue; x += Math.min(...g.items.map((i) => Number(i.precio) || 0)); }
@@ -64,15 +69,17 @@
   /** Precio de una unidad con lo elegido. sel = { grupoId: [itemId, …] } */
   function precioUnidad(F, p, sel) {
     let x = Number(p.precio) || 0;
-    for (const gid of p.grupos || []) { const g = grupo(F, gid); if (!g) continue; for (const iid of (sel && sel[gid]) || []) { const it = g.items.find((i) => i.id === iid); if (it) x += Number(it.precio) || 0; } }
+    for (const gid of p.grupos || []) { const g = grupo(F, gid); if (!g) continue; for (const iid of elegidosDe(sel, gid)) { const it = g.items.find((i) => i.id === iid); if (it) x += Number(it.precio) || 0; } }
     return redondea(x);
   }
   /** Texto de lo elegido: «Café con leche · Pan integral · Bebida de avena (+0,30 €)» */
   function eleccionTxt(F, p, sel) {
     const v = [];
-    for (const gid of p.grupos || []) { const g = grupo(F, gid); if (!g) continue; for (const iid of (sel && sel[gid]) || []) { const it = g.items.find((i) => i.id === iid); if (it) v.push(`${it.nombre}${Number(it.precio) > 0 ? ` (+${euros(it.precio)})` : ''}`); } }
+    for (const gid of p.grupos || []) { const g = grupo(F, gid); if (!g) continue; for (const iid of elegidosDe(sel, gid)) { const it = g.items.find((i) => i.id === iid); if (it) v.push(`${it.nombre}${Number(it.precio) > 0 ? ` (+${euros(it.precio)})` : ''}`); } }
     return v.join(' · ');
   }
+  /** ¿Lleva alcohol lo elegido? El sorbete solo si se pide con vodka (igual en instalar.sql). */
+  const conAlcohol = (p, sel) => (p.etiquetas || []).includes('alcohol') || ((p.etiquetas || []).includes('vodka') && elegidosDe(sel, 'vodka').includes('con'));
   /** Valida una línea { id, cant, sel, nota }. Devuelve { ok, error, linea } con la línea limpia y su precio calculado aquí. */
   function validaLinea(F, l, t = ahora()) {
     if (!l || typeof l !== 'object') return { ok: false, error: 'Línea vacía' };
@@ -86,16 +93,16 @@
     const sel = {};
     for (const gid of p.grupos || []) {
       const g = grupo(F, gid); if (!g) continue;
-      const elegidos = [...new Set(((l.sel && l.sel[gid]) || []).map(String))].filter((iid) => g.items.some((i) => i.id === iid));
+      const elegidos = [...new Set(elegidosDe(l.sel, gid).map(String))].filter((iid) => g.items.some((i) => i.id === iid));
       const min = g.tipo === 'uno' ? (g.obligatorio ? 1 : 0) : (g.min || 0);
       const max = g.tipo === 'uno' ? 1 : (g.max || g.items.length);
       if (elegidos.length < min) return { ok: false, error: `${p.corto || p.nombre}: elige ${g.tipo === 'uno' ? 'una opción' : `${min}`} en «${g.nombre}»` };
       if (elegidos.length > max) return { ok: false, error: `${p.corto || p.nombre}: como mucho ${max} en «${g.nombre}»` };
       if (elegidos.length) sel[gid] = elegidos;
     }
-    const nota = String(l.nota || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 140);
+    const nota = recorta(String(l.nota || '').replace(/[\u0000-\u001f]/g, ' ').trim(), 140);
     const unidad = precioUnidad(F, p, sel);
-    return { ok: true, linea: { id: p.id, nombre: p.corto || p.nombre, cant, sel, eleccion: eleccionTxt(F, p, sel), nota, unidad, importe: redondea(unidad * cant), alcohol: (p.etiquetas || []).includes('alcohol') } };
+    return { ok: true, linea: { id: p.id, nombre: p.corto || p.nombre, cant, sel, eleccion: eleccionTxt(F, p, sel), nota, unidad, importe: redondea(unidad * cant), alcohol: conAlcohol(p, sel) } };
   }
   /** Valida un pedido entero y recalcula el total. */
   function validaPedido(F, ped, t = ahora()) {
@@ -111,7 +118,7 @@
     else if (!(F.pagos || {})[pago]) errores.push('Esa forma de pago no está disponible');
     if (errores.length) return { ok: false, errores };
     const total = redondea(lineas.reduce((s, l) => s + l.importe, 0));
-    return { ok: true, pedido: { mesa, pago, lineas, total, nota: String(ped.nota || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 200), alcohol: lineas.some((l) => l.alcohol) } };
+    return { ok: true, pedido: { mesa, pago, lineas, total, nota: recorta(String(ped.nota || '').replace(/[\u0000-\u001f]/g, ' ').trim(), 200), alcohol: lineas.some((l) => l.alcohol) } };
   }
   /** Código corto legible para el pedido (sin 0/O ni 1/I). */
   function codigo() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const r = new Uint32Array(5); (raiz.crypto || require('crypto').webcrypto).getRandomValues(r); return [...r].map((x) => A[x % A.length]).join(''); }
@@ -128,7 +135,7 @@
       }
       const g = F.grupos === undefined ? {} : F.grupos;
       return n > 0 && n <= 400 && horarioValido(F.horario) && F.mesas >= 1 && F.mesas <= 80 && !!F.pagos && typeof F.pagos === 'object'
-        && !!g && typeof g === 'object' && Object.values(g).every((x) => x && Array.isArray(x.items) && x.items.every((i) => i && typeof i.id === 'string' && typeof i.nombre === 'string'));
+        && !!g && typeof g === 'object' && Object.values(g).every((x) => x && Array.isArray(x.items) && x.items.every((i) => i && typeof i.id === 'string' && typeof i.nombre === 'string' && !(Number(i.precio) < 0)));
     } catch (_) { return false; }
   }
   /** Aplica a la carta base (ficha.json) los cambios guardados desde el panel. Lo que no se reconoce se ignora.
@@ -139,8 +146,8 @@
   const limpiaAlerg = (a) => (Array.isArray(a) ? [...new Set(a.filter((x) => typeof x === 'string' && /^[a-z-]{2,20}$/.test(x)))].slice(0, 14) : []);
   // Cada campo, solo si es de su tipo: un dato roto en la base de datos no puede dejar sin carta ni sin panel (undefined = se ignora).
   const LIMPIA = {
-    nombre: (v) => (typeof v === 'string' && v.trim() ? v.slice(0, 80) : undefined), corto: (v) => (typeof v === 'string' ? v.trim().slice(0, 80) : undefined),
-    precio: (v) => (typeof v !== 'object' && Number(v) > 0 && Number(v) <= 500 ? Number(v) : undefined), desc: (v) => (typeof v === 'string' ? v.slice(0, 240) : v === null ? '' : undefined),
+    nombre: (v) => (typeof v === 'string' && v.trim() ? recorta(v, 80) : undefined), corto: (v) => (typeof v === 'string' ? recorta(v.trim(), 80) : undefined),
+    precio: (v) => (typeof v !== 'object' && typeof v !== 'boolean' && redondea(v) > 0 && Number(v) <= 500 ? redondea(v) : undefined), desc: (v) => (typeof v === 'string' ? recorta(v, 240) : v === null ? '' : undefined),
     agotado: (v) => v === true, oculto: (v) => v === true, foto: (v) => (typeof v === 'string' && /^[a-z0-9_-]{0,80}$/i.test(v) ? v : v === null ? null : undefined),
     etiquetas: (v) => (Array.isArray(v) ? v.filter((e) => typeof e === 'string').slice(0, 6) : undefined), alergenos: limpiaAlerg,
   };
@@ -163,7 +170,7 @@
       if (!n || typeof n !== 'object') continue;
       const s = C.secciones.find((x) => x.id === n.sec); const p = n.plato;
       if (!s || !p || typeof p.id !== 'string' || !/^n-[a-z0-9-]{1,40}$/.test(p.id) || s.platos.some((x) => x.id === p.id)) continue;
-      const limpio = { id: p.id, nombre: String(p.nombre || '').slice(0, 80), precio: Number(p.precio), desc: String(p.desc || '').slice(0, 240), etiquetas: Array.isArray(p.etiquetas) ? p.etiquetas.filter((e) => typeof e === 'string').slice(0, 3) : [], agotado: !!p.agotado, oculto: !!p.oculto, claves: [] };
+      const limpio = { id: p.id, nombre: recorta(p.nombre || '', 80), precio: redondea(p.precio), desc: recorta(p.desc || '', 240), etiquetas: Array.isArray(p.etiquetas) ? p.etiquetas.filter((e) => typeof e === 'string').slice(0, 3) : [], agotado: !!p.agotado, oculto: !!p.oculto, claves: [] };
       if (p.alergenos) limpio.alergenos = limpiaAlerg(p.alergenos);
       if (limpio.nombre && limpio.precio > 0 && limpio.precio <= 500) s.platos.push(limpio);
     }

@@ -54,6 +54,8 @@ export function servidor() { // cada escenario tiene el suyo: así van a la vez 
     if (u.pathname === '/rest/v1/pagos') return di(200, (E.pagos || []).filter((x) => x.estado === 'devolver'));
     if (u.pathname === '/rest/v1/rpc/pago_devuelto') { if (E.camarero) return di(400, { code: 'P0001', message: 'Eso lo tiene que hacer un encargado' }); E.pagos.find((x) => x.numero === b.p_numero).estado = 'devuelto'; return di(200, 'true'); }
     if (u.pathname === '/rest/v1/rpc/registra_entrada') return di(200, String(E.ajenas));
+    if (u.pathname === '/rest/v1/rpc/crear_pedido' && E.rechaza) return di(400, { code: 'P0001', message: E.rechaza });
+    if (u.pathname === '/rest/v1/rpc/crear_pedido' && E.lento) { setTimeout(() => di(200, guarda()), E.lento); return; }
     if (u.pathname === '/rest/v1/rpc/crear_pedido') return di(200, guarda());
     if (u.pathname === '/rest/v1/mesas_claves') return di(200, [...Array(12).keys()].map((i) => ({ mesa: String(i + 1), clave: `clave${i + 1}` })).concat({ mesa: 'barra', clave: 'clavebarra' }));
     if (u.pathname === '/rest/v1/carta' && q.method === 'PATCH') {
@@ -62,7 +64,7 @@ export function servidor() { // cada escenario tiene el suyo: así van a la vez 
     }
     if (u.pathname === '/rest/v1/carta') return di(200, E.datos ? [{ datos: E.datos, parche: E.parche || {} }] : []);
     if (u.pathname === '/rest/v1/pedidos') {
-      if (q.method === 'PATCH') { const p = E.pedidos.find((x) => `eq.${x.id}` === u.searchParams.get('id')); Object.assign(p, b); return di(200, [{ id: p.id, estado: p.estado, pagado: p.pagado }]); }
+      if (q.method === 'PATCH') { const p = E.pedidos.find((x) => `eq.${x.id}` === u.searchParams.get('id')); const no = E.alCambiar && E.alCambiar(p, b); if (no) return di(400, { code: 'P0001', message: no }); Object.assign(p, b); return di(200, [{ id: p.id, estado: p.estado, pagado: p.pagado, pago: p.pago, pago_metodo: p.pago_metodo || null, pago_aut: p.pago_aut || null, pago_prueba: !!p.pago_prueba }]); }
       return di(200, E.permiso ? E.pedidos : []);
     }
     di(404, {});

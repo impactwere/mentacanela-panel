@@ -49,11 +49,12 @@ CHROME=<chrome.exe> node pruebas/nube-falsa.mjs                                 
 PGLITE=<carpeta> node pruebas/demo-sql.mjs                                                             # ataques al registro de la demo, en local
 CHROME=<chrome.exe> node pruebas/inyeccion.mjs                                                          # carta y pedidos envenenados: nada se ejecuta ni tumba las páginas
 CHROME=<chrome.exe> node pruebas/personal.mjs --semilla 1                                               # despistes del personal: precios, horarios, nombres…
+CHROME=<chrome.exe> node pruebas/cruces.mjs                                                              # cliente, barra y banco a la vez: respuestas perdidas, anulados, cobros cruzados
 PGLITE=<carpeta> node pruebas/ataques.mjs 1 3000                                                       # permisos exactos, suplantaciones y pedidos deformes
 PGLITE=<la misma> CHROME=<chrome.exe> node pruebas/simula.mjs --semilla 1 --clientes 6                         # jornada simulada: clientes torpes y dos personas en el panel
-PGLITE=<carpeta con @electric-sql/pglite@0.3> node pruebas/supabase.mjs                                         # SQL en PostgreSQL (85)
+PGLITE=<carpeta con @electric-sql/pglite@0.3> node pruebas/supabase.mjs                                         # SQL en PostgreSQL (96)
 PGLITE=<la misma> node pruebas/copia.mjs                                                                   # copia cifrada, restauración y permisos (29)
-PGLITE=<la misma> node pruebas/pago.mjs                                                                    # el pago entero con un banco de mentira: firmas falsas, dobles, importes, devoluciones, permisos (52)
+PGLITE=<la misma> node pruebas/pago.mjs                                                                    # el pago entero con un banco de mentira: firmas falsas, dobles, importes, devoluciones, permisos (54)
 PGLITE=<la misma> CHROME=<chrome.exe> node pruebas/pago-web.mjs                                            # un cliente paga en la carta: aceptado, denegado, tarde, atrás, a efectivo, sin red, respuesta perdida
 node pruebas/al-dia.mjs                                                                                     # librerías originales, sin fallos conocidos y si hay versión nueva
 node pruebas/antes-de-abrir.mjs                                                                             # ¿se puede abrir la versión real? En la demo dice que no
